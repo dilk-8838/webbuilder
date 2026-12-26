@@ -52,6 +52,7 @@
     {{-- Top glass toolbar --}}
     <header class="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#060b16]/65 px-4 backdrop-blur-xl">
         <div class="flex min-w-0 items-center gap-3">
+            <a href="{{ route('home') }}" class="shrink-0" aria-label="TenMin Home"><img src="{{ asset('branding/logo-icon.svg') }}" alt="TenMin" class="h-7 w-7 rounded-lg" /></a>
             <a href="{{ route('dashboard') }}" class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/35">← Sites</a>
             <div class="min-w-0">
                 <p class="truncate text-sm font-semibold text-white" x-text="doc.siteName"></p>

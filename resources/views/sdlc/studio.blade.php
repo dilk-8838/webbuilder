@@ -19,6 +19,7 @@
     {{-- Top Control Bar --}}
     <header class="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#060b16]/75 px-4 backdrop-blur-xl">
         <div class="flex min-w-0 items-center gap-3">
+            <a href="{{ route('home') }}" class="shrink-0" aria-label="TenMin Home"><img src="{{ asset('branding/logo-icon.svg') }}" alt="TenMin" class="h-7 w-7 rounded-lg" /></a>
             <a href="{{ route('sdlc.index') }}" class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-slate-200 hover:border-white/35">← Projects</a>
             <div class="min-w-0">
                 <p class="truncate text-sm font-semibold text-white" x-text="project.name"></p>
@@ -74,7 +75,7 @@
         {{-- Center: Tabs (Files / Artifacts / Requirements / Defects / Events / Maintain) --}}
         <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
             <div class="flex items-center gap-1 border-b border-white/10 bg-[#080f1f]/60 px-4 text-xs backdrop-blur-xl">
-                <template x-for="tab in ['events','files','artifacts','requirements','defects','maintain']" :key="tab">
+                <template x-for="tab in ['events','files','artifacts','requirements','defects','brand','maintain']" :key="tab">
                     <button type="button" @click="tabName = tab" :class="tabName === tab ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="px-3 py-2.5 capitalize" x-text="tab"></button>
                 </template>
             </div>
@@ -146,6 +147,32 @@
                     </template>
                 </div>
 
+                {{-- Brand Identity & Single-Element Regeneration --}}
+                <div x-show="tabName === 'brand'" x-cloak class="space-y-4">
+                    <div class="glass-panel rounded-2xl p-5 space-y-4">
+                        <div class="flex items-center justify-between gap-4">
+                            <div>
+                                <h3 class="text-sm font-semibold text-white">Brand Identity Controls</h3>
+                                <p class="text-xs text-slate-300">Regenerate a single element without rebuilding the whole project. Updates <code>docs/branding/</code>, <code>logo.svg</code>, and <code>README.md</code>.</p>
+                            </div>
+                            <button type="button" @click="openFile('public/assets/branding/logo.svg'); tabName='files'" class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 hover:border-white/35">View SVG</button>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <template x-for="el in ['name','tagline','logo','palette','typography']" :key="el">
+                                <button type="button" :disabled="busy" @click="regenBrand(el)" class="rounded-xl border border-sky-400/35 bg-sky-400/10 px-3 py-1.5 text-xs font-medium capitalize text-sky-100 hover:bg-sky-400/20 disabled:opacity-50" x-text="'Regenerate ' + el"></button>
+                            </template>
+                        </div>
+                        <template x-if="brandPreview">
+                            <div class="mt-3 rounded-xl border border-white/10 bg-black/30 p-4 text-xs text-slate-200 space-y-1.5">
+                                <p><strong class="text-white">Name:</strong> <span x-text="brandPreview.name"></span></p>
+                                <p><strong class="text-white">Tagline:</strong> <span x-text="brandPreview.tagline"></span></p>
+                                <p><strong class="text-white">Logo Style:</strong> <code x-text="brandPreview.logo_style"></code></p>
+                                <p><strong class="text-white">Palette:</strong> <span class="inline-flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded-full border border-white/20" :style="'background:' + (brandPreview.palette?.accent || '#38bdf8')"></span><code x-text="brandPreview.palette?.accent"></code></span></p>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
                 {{-- Phase 7 Maintenance & Checkpoints --}}
                 <div x-show="tabName === 'maintain'" x-cloak class="space-y-5">
                     <form @submit.prevent="submitChange()" class="glass-panel space-y-3 rounded-2xl p-5">
@@ -185,6 +212,7 @@ function sdlcStudio(cfg) {
         lastEventId: 0,
         activeFilePath: '',
         activeFileContent: '',
+        brandPreview: null,
         changePrompt: '',
         busy: false,
         notice: '',
@@ -289,6 +317,26 @@ function sdlcStudio(cfg) {
                 this.notice = 'Checkpoint #' + cpId + ' restored.';
                 await this.reloadProject();
             }
+        },
+
+        async regenBrand(element) {
+            this.busy = true;
+            this.notice = '';
+            const res = await fetch(this.baseUrl + '/brand/regenerate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
+                body: JSON.stringify({ element }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                this.brandPreview = data.brand;
+                this.notice = 'Regenerated brand ' + element + ' and synchronized README.md.';
+                await this.reloadProject();
+            } else {
+                this.notice = data.message || 'Could not regenerate brand element.';
+            }
+            await this.pollEvents();
+            this.busy = false;
         },
 
         async authorizeDeploy() {

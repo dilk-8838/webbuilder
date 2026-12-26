@@ -13,7 +13,10 @@
     { "src": "^/$", "dest": "/api/index.php" },
     { "src": "^/.*\\.php$", "dest": "/api/index.php" },
     { "src": "^/build/(.*)$", "dest": "/build/$1" },
+    { "src": "^/branding/(.*)$", "dest": "/branding/$1" },
     { "src": "^/favicon\\.ico$", "dest": "/favicon.ico" },
+    { "src": "^/favicon\\.svg$", "dest": "/favicon.svg" },
+    { "src": "^/site\\.webmanifest$", "dest": "/site.webmanifest" },
     { "src": "^/robots\\.txt$", "dest": "/robots.txt" },
     { "src": "^/(.*)$", "dest": "/api/index.php" }
   ],

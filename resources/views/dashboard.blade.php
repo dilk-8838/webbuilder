@@ -21,10 +21,7 @@
 
     <header class="sticky top-0 z-30 border-b border-white/10 bg-[#060b16]/55 backdrop-blur-xl">
         <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-            <a href="{{ route('home') }}" class="flex items-center gap-2.5 text-lg font-semibold tracking-tight text-white">
-                <span class="h-2.5 w-2.5 rounded-full" style="background: var(--wb-accent-a); box-shadow: 0 0 14px var(--wb-accent-a);"></span>
-                TenMin
-            </a>
+            @include('partials.brand-logo', ['logoClass' => 'h-10 w-auto'])
             <div class="flex items-center gap-3">
                 <a href="{{ route('sdlc.index') }}" class="rounded-full border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-sm text-sky-200 transition hover:bg-sky-400/20">7-Phase SDLC</a>
                 <a href="{{ route('home') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-white/35 hover:text-white">3D Studio</a>

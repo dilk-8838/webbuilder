@@ -9,10 +9,7 @@
 
     <header class="sticky top-0 z-30 border-b border-white/10 bg-[#060b16]/60 backdrop-blur-xl">
         <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-            <a href="{{ route('home') }}" class="flex items-center gap-2.5 text-lg font-semibold text-white">
-                <span class="h-2.5 w-2.5 rounded-full" style="background: var(--wb-accent-a); box-shadow: 0 0 14px var(--wb-accent-a);"></span>
-                TenMin
-            </a>
+            @include('partials.brand-logo', ['logoClass' => 'h-10 w-auto'])
             <div class="flex items-center gap-3 text-sm">
                 <a href="{{ route('dashboard') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-slate-200 hover:border-white/35">Quick Sites</a>
                 <a href="{{ route('account') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-slate-300 hover:border-white/35">Account</a>

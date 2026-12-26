@@ -7,7 +7,9 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\ProjectCheckpoint;
 use App\Models\ProjectTask;
+use App\Sdlc\BrandGenerator;
 use App\Sdlc\Orchestrator;
+use App\Sdlc\ReadmeGenerator;
 use App\Sdlc\WorkspaceManager;
 use App\Services\SiteValidator;
 use Illuminate\Contracts\View\View;
@@ -175,6 +177,27 @@ class SdlcProjectController extends Controller
         ]);
 
         $result = $orchestrator->applyChangeRequest($project, $data['instruction']);
+
+        return response()->json($result);
+    }
+
+    public function regenerateBrand(
+        Request $request,
+        Project $project,
+        BrandGenerator $brandGenerator,
+        ReadmeGenerator $readmeGenerator,
+        Orchestrator $orchestrator,
+    ): JsonResponse {
+        @set_time_limit(60);
+        $this->authorizeProject($project);
+
+        $data = $request->validate([
+            'element' => 'required|in:name,tagline,logo,palette,typography',
+        ]);
+
+        $result = $brandGenerator->regenerateElement($project, $data['element']);
+        $readmeGenerator->generate($project);
+        $orchestrator->logEvent($project, 7, 'ui_ux_designer', 'info', "Regenerated brand {$data['element']} without rebuilding the whole project.");
 
         return response()->json($result);
     }

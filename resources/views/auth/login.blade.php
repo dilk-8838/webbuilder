@@ -8,10 +8,7 @@
     <div class="pointer-events-none fixed inset-0 z-[1]" style="background: radial-gradient(circle at 50% 40%, rgba(6,11,22,0.22), rgba(4,8,18,0.88) 80%);"></div>
 
     <header class="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-5">
-        <a href="{{ route('home') }}" class="flex items-center gap-2.5 text-lg font-semibold text-white">
-            <span class="h-2.5 w-2.5 rounded-full" style="background: var(--wb-accent-a); box-shadow: 0 0 14px var(--wb-accent-a);"></span>
-            TenMin
-        </a>
+        @include('partials.brand-logo', ['logoClass' => 'h-10 w-auto'])
         <a href="{{ route('register') }}" class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-medium text-white hover:border-white/40">Create account</a>
     </header>
 

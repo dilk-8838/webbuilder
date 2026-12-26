@@ -134,6 +134,71 @@ class CodeVerifier
             $checks[] = ['id' => 'php-lint', 'category' => 'syntax', 'status' => 'skipped_with_reason', 'detail' => 'No PHP files in selected stack.'];
         }
 
+        // Brand SVG XML validity check
+        $logoSvg = $this->workspace->readFile($project, 'public/assets/branding/logo.svg');
+        if ($logoSvg !== null) {
+            $prev = libxml_use_internal_errors(true);
+            $xml = simplexml_load_string($logoSvg);
+            libxml_clear_errors();
+            libxml_use_internal_errors($prev);
+            if ($xml !== false && strtolower($xml->getName()) === 'svg') {
+                $passed++;
+                $checks[] = ['id' => 'brand-svg', 'category' => 'branding', 'status' => 'passed', 'detail' => 'Generated brand logo SVG is well-formed XML.'];
+            } else {
+                $failed++;
+                $checks[] = ['id' => 'brand-svg', 'category' => 'branding', 'status' => 'failed', 'detail' => 'public/assets/branding/logo.svg is invalid SVG XML.'];
+                $defects[] = ['severity' => 'medium', 'description' => 'Invalid logo SVG XML', 'root_cause' => 'Malformed SVG output.', 'file' => 'public/assets/branding/logo.svg'];
+            }
+        } else {
+            $skipped++;
+            $checks[] = ['id' => 'brand-svg', 'category' => 'branding', 'status' => 'skipped_with_reason', 'detail' => 'Logo SVG not generated yet.'];
+        }
+
+        // SEO metadata check on primary HTML entry
+        $entryHtml = $this->workspace->readFile($project, 'public/index.html') ?? $this->workspace->readFile($project, 'index.html');
+        if ($entryHtml !== null) {
+            $hasTitle = preg_match('/<title>.+<\/title>/is', $entryHtml) === 1;
+            $hasDesc = preg_match('/name=["\']description["\']/i', $entryHtml) === 1;
+            if ($hasTitle && $hasDesc) {
+                $passed++;
+                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'passed', 'detail' => 'Primary HTML includes <title> and meta description.'];
+            } else {
+                $failed++;
+                $missing = trim((! $hasTitle ? 'title ' : '').(! $hasDesc ? 'description' : ''));
+                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'failed', 'detail' => "Missing SEO tag(s): {$missing}."];
+                $defects[] = ['severity' => 'medium', 'description' => "Missing SEO tag(s): {$missing}", 'root_cause' => 'Incomplete HTML head metadata.', 'file' => 'public/index.html'];
+            }
+        } else {
+            $skipped++;
+            $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'skipped_with_reason', 'detail' => 'No static index.html entry in selected stack.'];
+        }
+
+        // README local Markdown link verification
+        $readme = $this->workspace->readFile($project, 'README.md');
+        if ($readme !== null) {
+            preg_match_all('/\]\(([^)#\s]+)\)/', $readme, $matches);
+            $brokenLinks = [];
+            foreach ($matches[1] ?? [] as $target) {
+                if (preg_match('/^(https?:|mailto:|#)/i', $target) === 1) {
+                    continue;
+                }
+                if ($this->workspace->readFile($project, ltrim($target, './')) === null) {
+                    $brokenLinks[] = $target;
+                }
+            }
+            if ($brokenLinks === []) {
+                $passed++;
+                $checks[] = ['id' => 'readme-links', 'category' => 'docs', 'status' => 'passed', 'detail' => 'All local links in README.md resolve to real workspace files.'];
+            } else {
+                $failed++;
+                $checks[] = ['id' => 'readme-links', 'category' => 'docs', 'status' => 'failed', 'detail' => 'Broken README links: '.implode(', ', $brokenLinks)];
+                $defects[] = ['severity' => 'low', 'description' => 'Broken README links: '.implode(', ', $brokenLinks), 'root_cause' => 'Referenced file missing from workspace.', 'file' => 'README.md'];
+            }
+        } else {
+            $skipped++;
+            $checks[] = ['id' => 'readme-links', 'category' => 'docs', 'status' => 'skipped_with_reason', 'detail' => 'README.md not generated yet.'];
+        }
+
         // Honestly mark Tier 2 checks as skipped_with_reason rather than faking results.
         $skipped++;
         $checks[] = ['id' => 'browser-visual', 'category' => 'visual', 'status' => 'skipped_with_reason', 'detail' => 'Headless Playwright visual rendering requires Tier 2 Docker sandbox container.'];

@@ -1,2 +1,10 @@
 User-agent: *
-Disallow:
+Allow: /
+Disallow: /dashboard
+Disallow: /editor/
+Disallow: /preview/
+Disallow: /sdlc/
+Disallow: /account
+Disallow: /api/
+Disallow: /login
+Disallow: /register

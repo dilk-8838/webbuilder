@@ -76,10 +76,7 @@
     {{-- Floating navigation bar --}}
     <header class="sticky top-0 z-30 border-b border-white/10 bg-[#060b16]/45 backdrop-blur-xl">
         <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-            <a href="{{ route('home') }}" class="flex items-center gap-2.5 text-lg font-semibold tracking-tight text-white">
-                <span class="h-2.5 w-2.5 rounded-full" style="background: var(--wb-accent-a); box-shadow: 0 0 14px var(--wb-accent-a);"></span>
-                TenMin
-            </a>
+            @include('partials.brand-logo', ['logoClass' => 'h-10 w-auto'])
             <nav class="flex items-center gap-4 text-sm text-slate-300">
                 <a href="{{ route('sdlc.index') }}" class="hidden transition hover:text-white md:inline">SDLC Studio</a>
                 <a href="#studio-controls" class="hidden transition hover:text-white md:inline">3D Studio</a>
@@ -98,6 +95,11 @@
     <main class="relative z-10">
         {{-- Opening 3D Hero + Floating Vibe Prompt Box --}}
         <section class="mx-auto flex min-h-[calc(100vh-68px)] max-w-6xl flex-col items-center justify-center px-6 py-16 text-center">
+            <div class="mb-6 inline-flex items-center gap-2.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-4 py-1.5 text-xs font-medium text-sky-200 backdrop-blur-md">
+                <img src="{{ asset('branding/logo-icon.svg') }}" alt="" class="h-4 w-4 rounded-sm" />
+                <span>Seven phases. Real files. Zero black boxes.</span>
+            </div>
+
             <h1 class="gradient-title max-w-4xl text-5xl font-semibold leading-[1.03] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
                 Build websites in living 3D space.
             </h1>
@@ -401,9 +403,20 @@
 
     <footer class="relative z-10 border-t border-white/10 bg-[#060b16]/60 backdrop-blur-xl">
         <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs text-slate-400">
-            <span class="font-medium text-slate-200">TenMin</span>
-            <span>Interactive 3D WebGL frontend powered by Three.js, Tailwind CSS, and Alpine.js.</span>
-            <a href="{{ route('dashboard') }}" class="text-slate-200 hover:underline">My Sites</a>
+            <span class="flex items-center gap-2 font-medium text-slate-200">
+                <img src="{{ asset('branding/logo-icon.svg') }}" alt="" class="h-5 w-5" />
+                TenMin
+            </span>
+            <div class="flex flex-wrap gap-4">
+                <a href="{{ route('pages.features') }}" class="hover:text-white">Features</a>
+                <a href="{{ route('pages.how') }}" class="hover:text-white">How It Works</a>
+                <a href="{{ route('pages.docs') }}" class="hover:text-white">Docs</a>
+                <a href="{{ route('pages.security') }}" class="hover:text-white">Security</a>
+                <a href="{{ route('pages.changelog') }}" class="hover:text-white">Changelog</a>
+                <a href="{{ route('pages.privacy') }}" class="hover:text-white">Privacy</a>
+                <a href="{{ route('pages.terms') }}" class="hover:text-white">Terms</a>
+                <a href="{{ route('dashboard') }}" class="text-slate-200 hover:underline">My Sites</a>
+            </div>
         </div>
     </footer>
 </div>

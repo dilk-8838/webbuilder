@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="TenMin GitHub Banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#060b16"/>
+      <stop offset="60%" stop-color="#0b152a"/>
+      <stop offset="100%" stop-color="#111b36"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="80%" cy="40%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="20%" cy="75%" r="45%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="420" fill="url(#bg)"/>
+  <rect width="1280" height="420" fill="url(#glowA)"/>
+  <rect width="1280" height="420" fill="url(#glowB)"/>
+  <!-- Subtle perspective grid -->
+  <g stroke="rgba(148,163,184,0.09)" stroke-width="1">
+    <line x1="0" y1="84" x2="1280" y2="84"/><line x1="0" y1="168" x2="1280" y2="168"/>
+    <line x1="0" y1="252" x2="1280" y2="252"/><line x1="0" y1="336" x2="1280" y2="336"/>
+    <line x1="160" y1="0" x2="160" y2="420"/><line x1="320" y1="0" x2="320" y2="420"/>
+    <line x1="480" y1="0" x2="480" y2="420"/><line x1="640" y1="0" x2="640" y2="420"/>
+    <line x1="800" y1="0" x2="800" y2="420"/><line x1="960" y1="0" x2="960" y2="420"/>
+    <line x1="1120" y1="0" x2="1120" y2="420"/>
+  </g>
+  <!-- Keystone mark on right -->
+  <g transform="translate(885, 76)">
+    <polygon points="134,8 252,74 252,202 134,268 16,202 16,74" fill="rgba(15,23,42,0.55)" stroke="url(#accent)" stroke-width="3.5" stroke-linejoin="round"/>
+    <polyline points="16,74 134,140 252,74" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
+    <line x1="134" y1="140" x2="134" y2="268" stroke="#818cf8" stroke-width="2.5"/>
+    <polygon points="134,58 202,96 202,172 134,210 66,172 66,96" fill="none" stroke="rgba(56,189,248,0.45)" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <circle cx="134" cy="8" r="5" fill="#38bdf8"/>
+    <circle cx="134" cy="140" r="4.5" fill="#f1f5f9"/>
+  </g>
+  <!-- Typography -->
+  <g transform="translate(92, 118)">
+    <text x="0" y="72" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="76" font-weight="700" letter-spacing="-2.4">TenMin</text>
+    <text x="2" y="122" fill="url(#accent)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="28" font-weight="600" letter-spacing="-0.4">Seven phases. Real files. Zero black boxes.</text>
+    <text x="2" y="168" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19">3D AI Website Builder &amp; SDLC Engineering Engine — Laravel 13 · SQLite · Three.js</text>
+    <g transform="translate(2, 204)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">
+      <rect x="0" y="0" width="96" height="30" rx="15" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.45)"/>
+      <text x="48" y="20" text-anchor="middle" fill="#bae6fd">7 SDLC Phases</text>
+      <rect x="108" y="0" width="110" height="30" rx="15" fill="rgba(129,140,248,0.14)" stroke="rgba(129,140,248,0.45)"/>
+      <text x="163" y="20" text-anchor="middle" fill="#c7d2fe">3D WebGL UI</text>
+      <rect x="230" y="0" width="128" height="30" rx="15" fill="rgba(52,211,153,0.12)" stroke="rgba(52,211,153,0.4)"/>
+      <text x="294" y="20" text-anchor="middle" fill="#a7f3d0">Encrypted Keys</text>
+    </g>
+  </g>
+</svg>

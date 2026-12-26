@@ -4,11 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
-    <title>@yield('title', 'TenMin — Build a website in under 10 minutes')</title>
-    <meta name="description" content="@yield('description', 'Describe what you offer, refine responsive sections visually, and publish straight from SQLite + Laravel.')" />
+    @include('partials.seo')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-[#faf8f4] text-[#171614] antialiased">
+<body class="bg-[#060b16] text-slate-100 antialiased">
     @yield('content')
 </body>
 </html>

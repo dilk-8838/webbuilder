@@ -5,12 +5,22 @@ declare(strict_types=1);
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LiveSiteController;
+use App\Http\Controllers\PageController;
 use App\Http\Controllers\SdlcProjectController;
 use App\Http\Controllers\SiteController;
 use Illuminate\Support\Facades\Route;
 
-// Public landing & auth
+// Public landing, SEO & supporting pages
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/sitemap.xml', [PageController::class, 'sitemap'])->name('sitemap');
+Route::get('/features', [PageController::class, 'features'])->name('pages.features');
+Route::get('/how-it-works', [PageController::class, 'howItWorks'])->name('pages.how');
+Route::get('/docs', [PageController::class, 'docs'])->name('pages.docs');
+Route::get('/security', [PageController::class, 'security'])->name('pages.security');
+Route::get('/privacy', [PageController::class, 'privacy'])->name('pages.privacy');
+Route::get('/terms', [PageController::class, 'terms'])->name('pages.terms');
+Route::get('/changelog', [PageController::class, 'changelog'])->name('pages.changelog');
+Route::get('/contact', [PageController::class, 'contact'])->name('pages.contact');
 Route::get('/api/ai/status', [SiteController::class, 'aiStatus'])->name('api.ai.status');
 
 Route::middleware('guest')->group(function () {
@@ -80,6 +90,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/{project}/tasks/{task}/retry', [SdlcProjectController::class, 'retryTask'])->name('api.projects.tasks.retry');
         Route::get('/{project}/files/content', [SdlcProjectController::class, 'fileContent'])->name('api.projects.files.content');
         Route::post('/{project}/changes', [SdlcProjectController::class, 'applyChange'])->middleware('throttle:15,1')->name('api.projects.changes');
+        Route::post('/{project}/brand/regenerate', [SdlcProjectController::class, 'regenerateBrand'])->middleware('throttle:20,1')->name('api.projects.brand.regenerate');
         Route::post('/{project}/checkpoints/{checkpoint}/restore', [SdlcProjectController::class, 'restoreCheckpoint'])->name('api.projects.checkpoints.restore');
         Route::get('/{project}/export', [SdlcProjectController::class, 'export'])->name('api.projects.export');
         Route::post('/{project}/deploy', [SdlcProjectController::class, 'deploy'])->name('api.projects.deploy');

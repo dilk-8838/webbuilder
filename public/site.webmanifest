@@ -1,0 +1,16 @@
+{
+  "name": "TenMin — 3D AI Website Builder & SDLC Engine",
+  "short_name": "TenMin",
+  "description": "Seven phases. Real files. Zero black boxes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

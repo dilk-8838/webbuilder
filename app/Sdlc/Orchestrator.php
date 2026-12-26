@@ -28,6 +28,8 @@ class Orchestrator
         private readonly WorkspaceManager $workspace,
         private readonly CodeVerifier $verifier,
         private readonly AiClient $ai,
+        private readonly BrandGenerator $brandGenerator,
+        private readonly ReadmeGenerator $readmeGenerator,
     ) {}
 
     public function createProject(
@@ -283,7 +285,7 @@ class Orchestrator
             }
         }
 
-        // Always append change log artifact cleanly.
+        // Always append change log artifact cleanly & keep README synchronized.
         $changeLog = "# Maintenance Change Log\n\n- **Date:** ".now()->toISOString()
             ."\n- **Request:** {$instruction}"
             ."\n- **Checkpoint Before Change:** `#{$cp->id}` ({$cp->label})"
@@ -292,6 +294,8 @@ class Orchestrator
         $this->saveArtifact($project, 7, 'change-summary', $changeLog, 'markdown');
         $this->workspace->writeFile($project, 'docs/qa/change-log.md', $changeLog, 'docs', 'patch');
         $changedFiles[] = 'docs/qa/change-log.md';
+        $this->readmeGenerator->generate($project);
+        $changedFiles[] = 'README.md';
 
         // 3. Regression verification.
         $qa = $this->verifier->verify($project);
@@ -382,8 +386,11 @@ class Orchestrator
             $this->workspace->writeFile($project, $rel, $content, 'scaffold', 'scaffold');
         }
         $this->workspace->createCheckpoint($project, 'Phase 1 Initial Scaffold', 1, array_keys($bp['files']));
+        $this->workspace->makeDir($project, 'docs/branding');
+        $this->workspace->makeDir($project, 'public/assets/branding');
+        $this->readmeGenerator->generate($project);
 
-        return ['tokens' => 0, 'dirs_created' => count($bp['dirs']), 'files_created' => count($bp['files'])];
+        return ['tokens' => 0, 'dirs_created' => count($bp['dirs']) + 2, 'files_created' => count($bp['files'])];
     }
 
     /** @return array<string, mixed> */
@@ -397,6 +404,9 @@ class Orchestrator
             ['req_id' => 'UI-001', 'category' => 'UI', 'priority' => 'high', 'description' => 'Consistent project-specific visual identity, typography, and spacing.', 'acceptance_criteria' => 'Responsive breakpoints verified with readable contrast.'],
             ['req_id' => 'SEC-001', 'category' => 'SEC', 'priority' => 'critical', 'description' => 'No hardcoded secrets, unsafe URLs, or inline script injection.', 'acceptance_criteria' => 'Automated secret & XSS scan passes with 0 findings.'],
             ['req_id' => 'NFR-001', 'category' => 'NFR', 'priority' => 'medium', 'description' => 'Fast load time, semantic HTML, and SEO title/meta description.', 'acceptance_criteria' => 'Valid title and description tags present.'],
+            ['req_id' => 'BRAND-001', 'category' => 'UI', 'priority' => 'high', 'description' => 'Coherent brand identity with original SVG logo, favicon, tagline, and palette.', 'acceptance_criteria' => 'public/assets/branding/logo.svg and docs/branding/guidelines.md exist with valid XML.'],
+            ['req_id' => 'SEO-001', 'category' => 'NFR', 'priority' => 'medium', 'description' => 'Open Graph metadata, favicon link, and concise page title/description.', 'acceptance_criteria' => 'Primary entry HTML includes title, description, og:title, and favicon reference.'],
+            ['req_id' => 'DOC-001', 'category' => 'DOC', 'priority' => 'high', 'description' => 'Customized README.md generated strictly from actual workspace files and stack.', 'acceptance_criteria' => 'README.md exists and every local Markdown link resolves to a real file.'],
         ];
         if (! empty($a['needs_auth'])) {
             $reqs[] = ['req_id' => 'SEC-002', 'category' => 'SEC', 'priority' => 'critical', 'description' => 'Authentication with hashed passwords, CSRF, and ownership checks.', 'acceptance_criteria' => 'Unauthenticated users denied protected routes; cross-user access returns 403.'];
@@ -442,46 +452,30 @@ class Orchestrator
     /** @return array<string, mixed> */
     private function runP3Design(Project $project): array
     {
-        $tokens = 0;
+        $generated = $this->brandGenerator->generate($project);
+        $brand = $generated['brand'];
+        $tokens = (int) $generated['tokens'];
+
         $design = [
-            'palette' => ['bg' => '#0b1120', 'surface' => '#111827', 'text' => '#f8fafc', 'muted' => '#94a3b8', 'accent' => '#38bdf8'],
-            'font' => 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+            'name' => $brand['name'],
+            'tagline' => $brand['tagline'],
+            'palette' => $brand['palette'],
+            'font' => $brand['typography']['body'],
+            'typography' => $brand['typography'],
+            'logo_style' => $brand['logo_style'],
             'hero_layout' => 'split',
             'direction' => 'Modern high-contrast responsive interface tailored to '.$project->project_type,
         ];
 
-        if ($this->ai->isConfigured()) {
-            try {
-                $resp = $this->ai->complete(
-                    SpecialistRegistry::get('ui_ux_designer')['system_prompt'],
-                    "Pick a distinctive accessible color palette (hex: bg, surface, text, muted, accent) and 1-sentence visual direction for: {$project->name} — {$project->prompt}. Return JSON {palette:{bg,surface,text,muted,accent},direction}.",
-                    0.5,
-                    280,
-                );
-                $tokens = (int) ($resp['tokens'] ?? 0);
-                $parsed = AiClient::extractJsonObject($resp['text']);
-                if (is_array($parsed['palette'] ?? null)) {
-                    foreach (['bg', 'surface', 'text', 'muted', 'accent'] as $k) {
-                        if (! empty($parsed['palette'][$k])) {
-                            $design['palette'][$k] = SiteValidator::sanitizeHex((string) $parsed['palette'][$k], $design['palette'][$k]);
-                        }
-                    }
-                }
-                if (! empty($parsed['direction']) && is_string($parsed['direction'])) {
-                    $design['direction'] = mb_substr(trim($parsed['direction']), 0, 220);
-                }
-            } catch (\Throwable) {
-                // Keep crisp default design tokens cleanly.
-            }
-        }
-
         $json = json_encode($design, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         $this->saveArtifact($project, 3, 'design-system', $json, 'json');
+        $this->saveArtifact($project, 3, 'brand-guidelines', (string) $this->workspace->readFile($project, 'docs/branding/guidelines.md'), 'markdown');
         $this->workspace->writeFile($project, 'docs/architecture/design-system.json', $json, 'docs', $tokens > 0 ? 'ai' : 'scaffold');
 
         $project->requirements()->where('category', 'UI')->update(['design_ref' => 'docs/architecture/design-system.json']);
+        $project->requirements()->where('req_id', 'BRAND-001')->update(['design_ref' => 'docs/branding/guidelines.md']);
 
-        return ['tokens' => $tokens, 'palette' => $design['palette']];
+        return ['tokens' => $tokens, 'palette' => $design['palette'], 'tagline' => $brand['tagline'], 'logo_style' => $brand['logo_style']];
     }
 
     /** @return array<string, mixed> */
@@ -542,8 +536,10 @@ class Orchestrator
             ."footer{border-top:1px solid rgba(148,163,184,.2);padding:28px 0;color:var(--muted);font-size:14px}";
 
         $html = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            ."<title>{$safeName}</title><meta name=\"description\" content=\"{$safeSub}\"><link rel=\"stylesheet\" href=\"assets/style.css\"></head>"
-            ."<body><div class=\"wrap\"><header class=\"nav\"><strong>{$safeName}</strong><a class=\"btn\" href=\"#contact\">Get started</a></header>"
+            ."<title>{$safeName}</title><meta name=\"description\" content=\"{$safeSub}\">"
+            ."<meta property=\"og:title\" content=\"{$safeName}\"><meta property=\"og:description\" content=\"{$safeSub}\">"
+            ."<link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\"><link rel=\"stylesheet\" href=\"assets/style.css\"></head>"
+            ."<body><div class=\"wrap\"><header class=\"nav\"><span style=\"display:inline-flex;align-items:center;gap:10px\"><img src=\"assets/branding/logo.svg\" width=\"28\" height=\"28\" alt=\"\"><strong>{$safeName}</strong></span><a class=\"btn\" href=\"#contact\">Get started</a></header>"
             ."<main><section class=\"hero\"><h1>{$safeHead}</h1><p class=\"muted\">{$safeSub}</p><p style=\"margin-top:24px\"><a class=\"btn\" href=\"#features\">Explore</a></p></section>"
             ."<section id=\"features\" class=\"grid\">{$cardsHtml}</section>"
             ."<section id=\"contact\" class=\"card\"><h2>Get in touch</h2><p class=\"muted\">Ready to start? Reach out anytime.</p></section></main>"
@@ -569,9 +565,14 @@ class Orchestrator
             'file_ref' => $written[0],
             'status' => 'implemented',
         ]);
-        $this->workspace->createCheckpoint($project, 'Phase 4 Implementation Snapshot', 4, $written);
+        $this->readmeGenerator->generate($project);
+        $project->requirements()->where('req_id', 'DOC-001')->update([
+            'file_ref' => 'README.md',
+            'status' => 'implemented',
+        ]);
+        $this->workspace->createCheckpoint($project, 'Phase 4 Implementation Snapshot', 4, array_merge($written, ['README.md']));
 
-        return ['tokens' => $tokens, 'files_written' => $written];
+        return ['tokens' => $tokens, 'files_written' => array_merge($written, ['README.md'])];
     }
 
     /** @return array<string, mixed> */

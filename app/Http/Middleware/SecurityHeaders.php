@@ -32,6 +32,11 @@ class SecurityHeaders
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
 
+        // Prevent search engines from indexing private workspaces, editors, auth, and API endpoints.
+        if ($request->is('dashboard', 'dashboard/*', 'editor/*', 'preview/*', 'sdlc', 'sdlc/*', 'account', 'account/*', 'api/*', 'login', 'register')) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        }
+
         return $response;
     }
 }
