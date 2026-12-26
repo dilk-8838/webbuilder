@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.agents
+.git
+tests
+node_modules
+vendor
+database/*.sqlite*
+storage/app/public/sites
