@@ -22,6 +22,12 @@
         restoreBaseUrl: @js(url("/api/sites/{$site->id}/revisions")),
         assetsUrl: @js(route('api.sites.assets.index', $site)),
         uploadUrl: @js(route('api.sites.assets.upload', $site)),
+        securityUrl: @js(route('api.sites.security', $site)),
+        securityFixUrl: @js(route('api.sites.security.fix', $site)),
+        paymentsUrl: @js(route('api.sites.payments.index', $site)),
+        paymentsSaveUrl: @js(route('api.sites.payments.save', $site)),
+        security: @js($security),
+        payments: @js($payments),
         previewUrl: @js(route('sites.preview', $site)),
         exportUrl: @js(route('sites.export', $site)),
         aiStatus: @js($aiStatus),
@@ -87,11 +93,15 @@
     <div class="relative z-10 flex min-h-0 flex-1">
         {{-- Left frosted glass sidebar --}}
         <aside class="flex w-64 shrink-0 flex-col border-r border-white/10 bg-[#080f1f]/65 backdrop-blur-xl">
-            <div class="grid grid-cols-4 border-b border-white/10 text-[11px] font-medium">
-                <button type="button" @click="leftTab = 'sections'" :class="leftTab === 'sections' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Blocks</button>
-                <button type="button" @click="leftTab = 'theme'" :class="leftTab === 'theme' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Theme</button>
+            <div class="grid grid-cols-6 border-b border-white/10 text-[10px] font-medium">
+                <button type="button" @click="leftTab = 'sections'" :class="leftTab === 'sections' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Edit</button>
+                <button type="button" @click="leftTab = 'theme'" :class="leftTab === 'theme' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Look</button>
                 <button type="button" @click="leftTab = 'seo'" :class="leftTab === 'seo' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">SEO</button>
-                <button type="button" @click="leftTab = 'history'; loadRevisions()" :class="leftTab === 'history' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">History</button>
+                <button type="button" @click="leftTab = 'payments'" :class="leftTab === 'payments' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Pay</button>
+                <button type="button" @click="leftTab = 'security'; loadSecurity()" :class="leftTab === 'security' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">
+                    Safe
+                </button>
+                <button type="button" @click="leftTab = 'history'; loadRevisions()" :class="leftTab === 'history' ? 'border-b-2 border-sky-400 text-white' : 'text-slate-400 hover:text-white'" class="py-2.5 transition">Log</button>
             </div>
 
             <div class="flex-1 overflow-y-auto p-3">
@@ -189,6 +199,88 @@
                         <label class="mb-1 block text-xs font-medium text-slate-300">Meta description</label>
                         <textarea rows="4" :value="doc.seo.description" @input="mutate(() => { doc.seo.description = $event.target.value; })" class="w-full rounded-lg border border-white/15 bg-black/35 px-2.5 py-2 text-xs text-white outline-none"></textarea>
                     </div>
+                </div>
+
+                {{-- Payments tab (non-blocking Razorpay / Stripe / PayPal) --}}
+                <div x-show="leftTab === 'payments'" x-cloak class="space-y-4">
+                    <p class="text-[11px] text-slate-300">Attach a gateway anytime. Your site keeps building even if you add API keys later.</p>
+
+                    <div class="space-y-2 rounded-lg border border-white/12 bg-white/5 p-3">
+                        <label class="block text-[11px] font-medium text-slate-300">Gateway</label>
+                        <select x-model="payForm.provider" class="w-full rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-xs text-white">
+                            <option value="razorpay" class="bg-slate-900">Razorpay (INR / Global)</option>
+                            <option value="stripe" class="bg-slate-900">Stripe</option>
+                            <option value="paypal" class="bg-slate-900">PayPal</option>
+                        </select>
+
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <select x-model="payForm.mode" class="rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-xs text-white">
+                                <option value="test" class="bg-slate-900">Test mode</option>
+                                <option value="live" class="bg-slate-900">Live mode</option>
+                            </select>
+                            <input type="text" x-model="payForm.currency" placeholder="INR" maxlength="3" class="rounded-lg border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-white uppercase outline-none" />
+                        </div>
+
+                        <input type="text" x-model="payForm.public_key" placeholder="Public Key ID (optional now)" class="w-full rounded-lg border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-white outline-none" />
+                        <input type="password" x-model="payForm.secret_key" placeholder="Secret Key (encrypted at rest)" class="w-full rounded-lg border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-white outline-none" />
+                        <input type="password" x-model="payForm.webhook_secret" placeholder="Webhook Secret (optional)" class="w-full rounded-lg border border-white/15 bg-black/35 px-2 py-1.5 text-xs text-white outline-none" />
+
+                        <button
+                            type="button"
+                            @click="savePayment()"
+                            :disabled="payBusy"
+                            class="w-full rounded-lg bg-sky-400 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:brightness-110 disabled:opacity-50"
+                            x-text="payBusy ? 'Saving...' : (payForm.public_key && payForm.secret_key ? 'Save encrypted keys' : 'Attach now (add keys later)')"
+                        ></button>
+                        <p x-show="payNotice" x-cloak class="text-[11px] text-emerald-300" x-text="payNotice"></p>
+                    </div>
+
+                    <div class="space-y-2" x-show="payments.length > 0">
+                        <p class="text-[11px] font-medium text-slate-400">Connected gateways</p>
+                        <template x-for="p in payments" :key="p.provider">
+                            <div class="rounded-lg border border-white/12 bg-black/30 p-2.5 text-xs">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-semibold capitalize text-white" x-text="p.provider"></span>
+                                    <span
+                                        class="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                        :class="p.status === 'configured' ? 'bg-emerald-400/20 text-emerald-200' : 'bg-amber-400/20 text-amber-200'"
+                                        x-text="p.status === 'configured' ? 'Live' : 'Pending keys'"
+                                    ></span>
+                                </div>
+                                <p class="mt-1 text-[10px] text-slate-400" x-text="(p.public_key_hint || 'Keys not added yet') + ' · ' + p.currency"></p>
+                                <button type="button" @click="removePayment(p.provider)" class="mt-1.5 text-[10px] text-rose-300 hover:underline">Remove</button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                {{-- Security check tab --}}
+                <div x-show="leftTab === 'security'" x-cloak class="space-y-3">
+                    <div class="flex items-center justify-between rounded-lg border border-white/12 bg-white/5 p-3">
+                        <div>
+                            <p class="text-[11px] text-slate-400">Security Score</p>
+                            <p class="text-xl font-semibold text-white" x-text="(security?.score ?? 100) + '/100 (' + (security?.grade ?? 'A') + ')'"></p>
+                        </div>
+                        <button
+                            type="button"
+                            @click="autoFixSecurity()"
+                            class="rounded-lg border border-sky-400/50 bg-sky-400/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-400/25"
+                        >Auto-fix</button>
+                    </div>
+
+                    <template x-for="chk in (security?.checks || [])" :key="chk.id">
+                        <div class="rounded-lg border border-white/10 bg-black/25 p-2.5 text-xs">
+                            <div class="flex items-start justify-between gap-2">
+                                <span class="font-medium text-white" x-text="chk.title"></span>
+                                <span
+                                    class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                                    :class="chk.severity === 'pass' ? 'bg-emerald-400/20 text-emerald-200' : (chk.severity === 'warn' ? 'bg-amber-400/20 text-amber-200' : 'bg-rose-400/20 text-rose-200')"
+                                    x-text="chk.severity"
+                                ></span>
+                            </div>
+                            <p class="mt-1 text-[10px] leading-relaxed text-slate-400" x-text="chk.detail"></p>
+                        </div>
+                    </template>
                 </div>
 
                 {{-- History tab --}}
@@ -379,9 +471,18 @@ function siteEditor(config) {
         restoreBaseUrl: config.restoreBaseUrl,
         assetsUrl: config.assetsUrl,
         uploadUrl: config.uploadUrl,
+        securityUrl: config.securityUrl,
+        securityFixUrl: config.securityFixUrl,
+        paymentsUrl: config.paymentsUrl,
+        paymentsSaveUrl: config.paymentsSaveUrl,
         previewUrl: config.previewUrl,
         exportUrl: config.exportUrl,
         aiStatus: config.aiStatus,
+        security: config.security,
+        payments: config.payments || [],
+        payForm: { provider: 'razorpay', mode: 'test', currency: 'INR', public_key: '', secret_key: '', webhook_secret: '' },
+        payBusy: false,
+        payNotice: '',
         revisions: config.revisions || [],
         aiPrompt: '',
         aiBusy: false,
@@ -606,6 +707,11 @@ function siteEditor(config) {
                 this.doc = data.document;
                 this.aiPrompt = '';
                 this.saveStatus = 'AI updated (' + (data.duration_ms / 1000).toFixed(1) + 's)';
+                if (data.security) this.security = data.security;
+                if (data.payment_pending) {
+                    this.payNotice = data.payment_pending.toUpperCase() + ' attached! Keep editing — add API keys anytime in the Pay tab.';
+                    this.loadPayments();
+                }
                 this.schedulePreview();
                 this.loadRevisions();
             } catch (e) {
@@ -680,6 +786,72 @@ function siteEditor(config) {
                 this.saveStatus = 'Upload failed';
             } finally {
                 this.uploading = false;
+            }
+        },
+
+        async loadSecurity() {
+            const res = await fetch(this.securityUrl, { headers: { 'Accept': 'application/json' } });
+            if (res.ok) this.security = await res.json();
+        },
+
+        async autoFixSecurity() {
+            const res = await fetch(this.securityFixUrl, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
+            });
+            const data = await res.json();
+            if (res.ok && data.document) {
+                this.past.push(this.snapshot());
+                this.doc = data.document;
+                this.security = data.security;
+                this.saveStatus = 'Security auto-fixed';
+                this.schedulePreview();
+            }
+        },
+
+        async loadPayments() {
+            const res = await fetch(this.paymentsUrl, { headers: { 'Accept': 'application/json' } });
+            if (res.ok) {
+                const data = await res.json();
+                this.payments = data.payments || [];
+            }
+        },
+
+        async savePayment() {
+            this.payBusy = true;
+            this.payNotice = '';
+            try {
+                const res = await fetch(this.paymentsSaveUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
+                    body: JSON.stringify(this.payForm),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Could not save gateway');
+                this.payForm.public_key = '';
+                this.payForm.secret_key = '';
+                this.payForm.webhook_secret = '';
+                if (data.security) this.security = data.security;
+                await this.loadPayments();
+                this.payNotice = data.payment?.status === 'configured'
+                    ? 'Encrypted keys saved — checkout is live!'
+                    : 'Gateway attached. Keep building and add keys whenever ready.';
+            } catch (e) {
+                this.payNotice = e.message || 'Error saving payment gateway';
+            } finally {
+                this.payBusy = false;
+            }
+        },
+
+        async removePayment(provider) {
+            const res = await fetch(this.paymentsSaveUrl + '/' + encodeURIComponent(provider), {
+                method: 'DELETE',
+                headers: { 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.security) this.security = data.security;
+                await this.loadPayments();
             }
         }
     };

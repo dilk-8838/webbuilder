@@ -35,10 +35,16 @@ Route::prefix('api')->group(function () {
         Route::post('/{site}/rewrite', [SiteController::class, 'rewrite'])->middleware('throttle:40,1')->name('api.sites.rewrite');
         Route::get('/{site}/assets', [SiteController::class, 'assets'])->name('api.sites.assets.index');
         Route::post('/{site}/assets', [SiteController::class, 'uploadAsset'])->middleware('throttle:30,1')->name('api.sites.assets.upload');
+        Route::get('/{site}/security', [SiteController::class, 'securityReport'])->name('api.sites.security');
+        Route::post('/{site}/security/fix', [SiteController::class, 'securityFix'])->name('api.sites.security.fix');
+        Route::get('/{site}/payments', [SiteController::class, 'payments'])->name('api.sites.payments.index');
+        Route::post('/{site}/payments', [SiteController::class, 'savePayment'])->name('api.sites.payments.save');
+        Route::delete('/{site}/payments/{provider}', [SiteController::class, 'deletePayment'])->name('api.sites.payments.delete');
         Route::delete('/{site}', [SiteController::class, 'destroy'])->name('api.sites.destroy');
     });
 });
 
 // Live published websites
 Route::post('/live/{slug}/contact', [LiveSiteController::class, 'submitContact'])->middleware('throttle:15,1')->name('live.contact');
+Route::post('/live/{slug}/checkout', [LiveSiteController::class, 'createCheckout'])->middleware('throttle:20,1')->name('live.checkout');
 Route::get('/sites/{slug}', [LiveSiteController::class, 'show'])->name('live.show');

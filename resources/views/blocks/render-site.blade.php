@@ -100,7 +100,7 @@
                 <div
                     class="wb-selectable {{ $isSelected ? 'is-selected' : '' }}"
                     data-section-id="{{ $secId }}"
-                    onclick="event.preventDefault(); window.parent.postMessage({ type: 'WB_SELECT_SECTION', sectionId: '{{ $secId }}' }, window.location.origin);"
+                    onclick="event.preventDefault(); window.parent.postMessage({ type: 'WB_SELECT_SECTION', sectionId: this.dataset.sectionId }, window.location.origin);"
                 >
                     <span class="wb-badge">{{ $labels[$type] ?? ucfirst($type) }}</span>
                     @includeIf('blocks.'.$type, ['props' => $props, 'variant' => $variant, 'site' => $site, 'interactiveForms' => false])

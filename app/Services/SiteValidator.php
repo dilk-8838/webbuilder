@@ -108,7 +108,10 @@ class SiteValidator
             }
             $variants = SiteTemplates::sectionVariants()[$type] ?? ['simple'];
             $variant = in_array($sec['variant'] ?? '', $variants, true) ? $sec['variant'] : $variants[0];
-            $id = trim((string) ($sec['id'] ?? '')) ?: SiteTemplates::makeSectionId($type);
+            $rawId = trim((string) ($sec['id'] ?? ''));
+            $id = preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $rawId) === 1
+                ? $rawId
+                : SiteTemplates::makeSectionId($type);
             $props = is_array($sec['props'] ?? null) ? $sec['props'] : [];
 
             $sections[] = [

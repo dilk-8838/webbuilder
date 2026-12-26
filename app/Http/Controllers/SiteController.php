@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\FormSubmission;
+use App\Models\PaymentIntegration;
 use App\Models\Site;
 use App\Models\SiteRevision;
 use App\Services\AiClient;
 use App\Services\DocumentExtractor;
 use App\Services\HtmlExporter;
 use App\Services\SiteGenerator;
+use App\Services\SiteSecurityScanner;
 use App\Services\SiteTemplates;
 use App\Services\SiteValidator;
 use App\Services\ThemePresets;
@@ -181,6 +183,19 @@ class SiteController extends Controller
             ]);
         }
 
+        // Auto-attach a non-blocking payment gateway stub if the brief asks for payments (never blocks build).
+        $detectedProvider = $this->detectRequestedPaymentProvider($brief['description'].' '.($brief['context_text'] ?? ''));
+        if ($detectedProvider !== null) {
+            $site->paymentIntegrations()->firstOrCreate(
+                ['provider' => $detectedProvider],
+                [
+                    'mode' => 'test',
+                    'currency' => $detectedProvider === 'razorpay' ? 'INR' : 'USD',
+                    'status' => 'pending_keys',
+                ],
+            );
+        }
+
         if ($request->expectsJson()) {
             return response()->json([
                 'site' => $site->fresh(),
@@ -190,6 +205,8 @@ class SiteController extends Controller
                 'tokens_used' => $result['tokens_used'],
                 'extracted_chars' => mb_strlen($contextText),
                 'uploaded_images' => count($imageFiles),
+                'payment_pending' => $detectedProvider,
+                'security' => SiteSecurityScanner::scan($result['document'], $site),
                 'editor_url' => route('sites.editor', $site),
             ], 201);
         }
@@ -215,6 +232,8 @@ class SiteController extends Controller
         return view('editor', [
             'site' => $site,
             'aiStatus' => $ai->publicStatus(),
+            'security' => SiteSecurityScanner::scan($site->draft_document, $site),
+            'payments' => $site->paymentIntegrations()->get()->map(fn (PaymentIntegration $p) => $p->toSafeArray())->values()->all(),
             'revisions' => $site->revisions()->latest('created_at')->limit(15)->get(['id', 'is_published', 'created_at']),
             'presets' => ThemePresets::all(),
             'fontPairs' => ThemePresets::fontPairs(),
@@ -354,12 +373,29 @@ class SiteController extends Controller
             'created_at' => now(),
         ]);
 
+        // Also attach requested payment gateway without interrupting AI editing.
+        $detectedProvider = $this->detectRequestedPaymentProvider($data['instruction']);
+        $paymentPending = null;
+        if ($detectedProvider !== null) {
+            $integration = $site->paymentIntegrations()->firstOrCreate(
+                ['provider' => $detectedProvider],
+                [
+                    'mode' => 'test',
+                    'currency' => $detectedProvider === 'razorpay' ? 'INR' : 'USD',
+                    'status' => 'pending_keys',
+                ],
+            );
+            $paymentPending = $integration->status === 'pending_keys' ? $detectedProvider : null;
+        }
+
         return response()->json([
             'document' => $result['document'],
             'source' => $result['source'],
             'model' => $result['model'],
             'duration_ms' => $result['duration_ms'],
             'revision_id' => $revision->id,
+            'payment_pending' => $paymentPending,
+            'security' => SiteSecurityScanner::scan($result['document'], $site),
         ]);
     }
 
@@ -396,6 +432,86 @@ class SiteController extends Controller
         ]);
     }
 
+    public function securityReport(Site $site): JsonResponse
+    {
+        return response()->json(SiteSecurityScanner::scan($site->draft_document, $site));
+    }
+
+    public function securityFix(Site $site): JsonResponse
+    {
+        $fixed = SiteSecurityScanner::autoFix($site->draft_document);
+        $site->update([
+            'name' => $fixed['siteName'],
+            'draft_document' => $fixed,
+        ]);
+
+        return response()->json([
+            'document' => $fixed,
+            'security' => SiteSecurityScanner::scan($fixed, $site),
+        ]);
+    }
+
+    public function payments(Site $site): JsonResponse
+    {
+        return response()->json([
+            'payments' => $site->paymentIntegrations()->get()->map(fn (PaymentIntegration $p) => $p->toSafeArray())->values(),
+        ]);
+    }
+
+    public function savePayment(Request $request, Site $site): JsonResponse
+    {
+        $data = $request->validate([
+            'provider' => 'required|in:razorpay,stripe,paypal',
+            'mode' => 'nullable|in:test,live',
+            'currency' => 'nullable|string|size:3',
+            'public_key' => 'nullable|string|max:240',
+            'secret_key' => 'nullable|string|max:240',
+            'webhook_secret' => 'nullable|string|max:240',
+        ]);
+
+        $existing = $site->paymentIntegrations()->firstWhere('provider', $data['provider']);
+        $publicKey = array_key_exists('public_key', $data) && trim((string) $data['public_key']) !== ''
+            ? trim((string) $data['public_key'])
+            : $existing?->public_key;
+        $secretKey = array_key_exists('secret_key', $data) && trim((string) $data['secret_key']) !== ''
+            ? trim((string) $data['secret_key'])
+            : $existing?->secret_key;
+        $webhookSecret = array_key_exists('webhook_secret', $data) && trim((string) $data['webhook_secret']) !== ''
+            ? trim((string) $data['webhook_secret'])
+            : $existing?->webhook_secret;
+
+        $hasKeys = ! empty($publicKey) && ! empty($secretKey);
+        $defaultCurrency = $data['provider'] === 'razorpay' ? 'INR' : 'USD';
+
+        $integration = $site->paymentIntegrations()->updateOrCreate(
+            ['provider' => $data['provider']],
+            [
+                'mode' => $data['mode'] ?? ($existing?->mode ?? 'test'),
+                'currency' => strtoupper($data['currency'] ?? ($existing?->currency ?? $defaultCurrency)),
+                'public_key' => $publicKey,
+                'secret_key' => $secretKey,
+                'webhook_secret' => $webhookSecret,
+                'status' => $hasKeys ? 'configured' : 'pending_keys',
+            ],
+        );
+
+        return response()->json([
+            'payment' => $integration->toSafeArray(),
+            'security' => SiteSecurityScanner::scan($site->draft_document, $site),
+        ]);
+    }
+
+    public function deletePayment(Site $site, string $provider): JsonResponse
+    {
+        abort_unless(in_array($provider, ['razorpay', 'stripe', 'paypal'], true), 404);
+        $site->paymentIntegrations()->where('provider', $provider)->delete();
+
+        return response()->json([
+            'ok' => true,
+            'security' => SiteSecurityScanner::scan($site->draft_document, $site),
+        ]);
+    }
+
     public function uploadAsset(Request $request, Site $site): JsonResponse
     {
         $data = $request->validate([
@@ -403,6 +519,10 @@ class SiteController extends Controller
         ]);
 
         $file = $data['file'];
+        // Reject disguised double-extension uploads such as "shell.php.png".
+        if (preg_match('/\.(php|phtml|phar|exe|sh|bat|js|svg)\./i', $file->getClientOriginalName()) === 1) {
+            return response()->json(['error' => 'Unsafe filename rejected.'], 422);
+        }
         $isImage = DocumentExtractor::isImage($file);
         $extracted = $isImage ? null : DocumentExtractor::extract($file);
         $ext = strtolower($file->getClientOriginalExtension() ?: ($isImage ? 'png' : 'txt'));
@@ -441,7 +561,10 @@ class SiteController extends Controller
 
     public function destroy(Site $site): RedirectResponse|JsonResponse
     {
-        Storage::disk('public')->deleteDirectory("sites/{$site->id}");
+        // Strict UUID check guarantees derived storage deletion stays confined to one site folder.
+        if (Str::isUuid($site->id)) {
+            Storage::disk('public')->deleteDirectory("sites/{$site->id}");
+        }
         $site->delete();
 
         if (request()->expectsJson()) {
@@ -472,6 +595,25 @@ class SiteController extends Controller
         ]);
 
         return $site;
+    }
+
+    private function detectRequestedPaymentProvider(string $text): ?string
+    {
+        $lower = mb_strtolower($text);
+        if (str_contains($lower, 'razorpay')) {
+            return 'razorpay';
+        }
+        if (str_contains($lower, 'stripe')) {
+            return 'stripe';
+        }
+        if (str_contains($lower, 'paypal')) {
+            return 'paypal';
+        }
+        if (preg_match('/\b(payment gateway|checkout|accept payments|buy now|sell online)\b/', $lower) === 1) {
+            return 'razorpay';
+        }
+
+        return null;
     }
 
     private function uniqueSlug(string $baseName, ?string $ignoreId = null): string

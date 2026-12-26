@@ -54,4 +54,10 @@ class Site extends Model
     {
         return $this->hasMany(SiteAsset::class)->latest();
     }
+
+    /** @return HasMany<PaymentIntegration, $this> */
+    public function paymentIntegrations(): HasMany
+    {
+        return $this->hasMany(PaymentIntegration::class);
+    }
 }
