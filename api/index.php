@@ -28,7 +28,8 @@ if ($isVercel) {
     }
 
     $dbPath = getenv('DB_DATABASE') ?: '/tmp/database/database.sqlite';
-    if (str_starts_with($dbPath, '/tmp/') && ! file_exists($dbPath)) {
+    $hasRemotePg = (bool) (getenv('DB_URL') ?: getenv('POSTGRES_URL_NON_POOLING') ?: getenv('DATABASE_URL_UNPOOLED') ?: getenv('POSTGRES_URL') ?: getenv('DATABASE_URL'));
+    if (! $hasRemotePg && str_starts_with($dbPath, '/tmp/') && ! file_exists($dbPath)) {
         @touch($dbPath);
     }
 }
@@ -40,17 +41,17 @@ $app = require_once __DIR__.'/../bootstrap/app.php';
 if ($isVercel) {
     $app->useStoragePath('/tmp/storage');
 
-    // Run SQLite migrations once per cold start using the HTTP lifecycle (no console bootstrap conflict).
+    // Run pending migrations once per cold start (supports persistent Postgres or ephemeral /tmp SQLite fallback).
     $app->booted(function (): void {
-        $dbPath = getenv('DB_DATABASE') ?: '/tmp/database/database.sqlite';
-        if (str_starts_with($dbPath, '/tmp/') && ! file_exists('/tmp/.migrated')) {
+        $marker = '/tmp/.migrated-v2';
+        if (! file_exists($marker)) {
             try {
-                if (! Schema::hasTable('sites')) {
+                if (! Schema::hasTable('projects')) {
                     Artisan::call('migrate', ['--force' => true]);
                 }
-                @touch('/tmp/.migrated');
-            } catch (Throwable) {
-                // Let request continue so stderr logs capture any underlying DB error clearly.
+                @touch($marker);
+            } catch (Throwable $e) {
+                error_log('[TenMin migration error] '.$e->getMessage());
             }
         }
     });
