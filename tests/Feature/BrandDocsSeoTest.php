@@ -7,7 +7,10 @@ namespace Tests\Feature;
 use App\Models\Project;
 use App\Models\User;
 use App\Sdlc\WorkspaceManager;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class BrandDocsSeoTest extends TestCase
@@ -111,5 +114,63 @@ class BrandDocsSeoTest extends TestCase
         } finally {
             app(WorkspaceManager::class)->deleteWorkspace($project);
         }
+    }
+
+    public function test_forgot_and_reset_password_flow(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create([
+            'email' => 'reset-me@example.com',
+            'password' => Hash::make('OldPass123'),
+        ]);
+
+        // Forgot page renders with noindex and link appears on login page
+        $this->get('/login')->assertOk()->assertSee('Forgot password?');
+        $this->get('/forgot-password')
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+
+        // Same generic response for non-existent and existing email (no user enumeration)
+        $generic = 'If an account exists for that email, a password reset link has been sent.';
+        $this->post('/forgot-password', ['email' => 'nobody@example.com'])
+            ->assertRedirect()
+            ->assertSessionHas('status', $generic);
+        Notification::assertNothingSent();
+
+        $this->post('/forgot-password', ['email' => $user->email])
+            ->assertRedirect()
+            ->assertSessionHas('status', $generic);
+
+        $capturedToken = null;
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$capturedToken) {
+            $capturedToken = $notification->token;
+
+            return true;
+        });
+        $this->assertNotNull($capturedToken);
+
+        // Reset page renders with noindex
+        $this->get("/reset-password/{$capturedToken}?email={$user->email}")
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+
+        // Wrong token rejected
+        $this->post('/reset-password', [
+            'token' => 'wrong-token',
+            'email' => $user->email,
+            'password' => 'NewPass123',
+            'password_confirmation' => 'NewPass123',
+        ])->assertSessionHasErrors('email');
+
+        // Valid token resets password and lets user sign in with new password
+        $this->post('/reset-password', [
+            'token' => $capturedToken,
+            'email' => $user->email,
+            'password' => 'NewPass123',
+            'password_confirmation' => 'NewPass123',
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check('NewPass123', $user->fresh()->password));
     }
 }

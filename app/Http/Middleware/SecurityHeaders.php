@@ -33,7 +33,7 @@ class SecurityHeaders
         }
 
         // Prevent search engines from indexing private workspaces, editors, auth, and API endpoints.
-        if ($request->is('dashboard', 'dashboard/*', 'editor/*', 'preview/*', 'sdlc', 'sdlc/*', 'account', 'account/*', 'api/*', 'login', 'register')) {
+        if ($request->is('dashboard', 'dashboard/*', 'editor/*', 'preview/*', 'sdlc', 'sdlc/*', 'account', 'account/*', 'api/*', 'login', 'register', 'forgot-password', 'reset-password/*')) {
             $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
         }
 

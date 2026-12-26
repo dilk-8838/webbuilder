@@ -20,12 +20,18 @@
 
                 <form method="POST" action="{{ route('login.attempt') }}" class="mt-6 space-y-4">
                     @csrf
+                    @if (session('status'))
+                        <p class="rounded-lg border border-emerald-400/35 bg-emerald-400/10 px-3 py-2 text-xs font-medium text-emerald-200">{{ session('status') }}</p>
+                    @endif
                     <div>
                         <label for="email" class="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
                         <input id="email" name="email" type="email" value="{{ old('email') }}" required autocomplete="email" autofocus class="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-sky-400/70" placeholder="you@example.com" />
                     </div>
                     <div>
-                        <label for="password" class="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+                        <div class="mb-1.5 flex items-center justify-between gap-2">
+                            <label for="password" class="block text-xs font-medium text-slate-300">Password</label>
+                            <a href="{{ route('password.request') }}" class="text-xs font-medium text-sky-300 hover:underline">Forgot password?</a>
+                        </div>
                         <input id="password" name="password" type="password" required autocomplete="current-password" class="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white outline-none focus:border-sky-400/70" />
                     </div>
                     <label class="flex items-center gap-2 text-xs text-slate-300">
