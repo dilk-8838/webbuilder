@@ -89,6 +89,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/{project}/events', [SdlcProjectController::class, 'events'])->name('api.projects.events');
         Route::post('/{project}/pause', [SdlcProjectController::class, 'pause'])->name('api.projects.pause');
         Route::post('/{project}/resume', [SdlcProjectController::class, 'resume'])->name('api.projects.resume');
+        Route::post('/{project}/step', [SdlcProjectController::class, 'step'])->name('api.projects.step');
         Route::post('/{project}/cancel', [SdlcProjectController::class, 'cancel'])->name('api.projects.cancel');
         Route::post('/{project}/phases/{phase}/approve', [SdlcProjectController::class, 'approvePhase'])->name('api.projects.phases.approve');
         Route::post('/{project}/tasks/{task}/retry', [SdlcProjectController::class, 'retryTask'])->name('api.projects.tasks.retry');

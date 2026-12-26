@@ -55,6 +55,7 @@ class SdlcProjectController extends Controller
             'name' => 'nullable|string|max:80',
             'mode' => 'nullable|in:autonomous,guided,manual',
             'stack' => 'nullable|in:static-html,laravel-sqlite,react-vite',
+            'page_count' => 'nullable|integer|min:1|max:25',
         ]);
 
         $project = $orchestrator->createProject(
@@ -63,6 +64,7 @@ class SdlcProjectController extends Controller
             $data['name'] ?? null,
             $data['mode'] ?? 'guided',
             $data['stack'] ?? null,
+            isset($data['page_count']) ? (int) $data['page_count'] : null,
         );
 
         // Kick off Phase 1 immediately so the workspace physically exists right away.
@@ -123,6 +125,15 @@ class SdlcProjectController extends Controller
         $this->authorizeProject($project);
 
         return response()->json(['project' => $orchestrator->resume($project)]);
+    }
+
+    public function step(Project $project, Orchestrator $orchestrator): JsonResponse
+    {
+        @set_time_limit(60);
+        $this->authorizeProject($project);
+
+        // Executes at most 2 runnable tasks per HTTP request so 20-25 page builds never time out on serverless hosts.
+        return response()->json(['project' => $orchestrator->advance($project, 2)]);
     }
 
     public function cancel(Project $project, Orchestrator $orchestrator): JsonResponse

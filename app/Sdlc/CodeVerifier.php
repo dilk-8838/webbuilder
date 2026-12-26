@@ -154,23 +154,61 @@ class CodeVerifier
             $checks[] = ['id' => 'brand-svg', 'category' => 'branding', 'status' => 'skipped_with_reason', 'detail' => 'Logo SVG not generated yet.'];
         }
 
-        // SEO metadata check on primary HTML entry
-        $entryHtml = $this->workspace->readFile($project, 'public/index.html') ?? $this->workspace->readFile($project, 'index.html');
-        if ($entryHtml !== null) {
-            $hasTitle = preg_match('/<title>.+<\/title>/is', $entryHtml) === 1;
-            $hasDesc = preg_match('/name=["\']description["\']/i', $entryHtml) === 1;
-            if ($hasTitle && $hasDesc) {
+        // SEO metadata + cross-page internal link check across ALL static HTML pages
+        $htmlFiles = $files->filter(fn ($f) => str_starts_with($f->rel_path, 'public/') && str_ends_with(strtolower($f->rel_path), '.html'));
+        if ($htmlFiles->isNotEmpty()) {
+            $missingMeta = [];
+            $brokenHtmlLinks = [];
+            $seenTitles = [];
+            $dupTitles = [];
+
+            foreach ($htmlFiles as $hf) {
+                $htmlContent = $this->workspace->readFile($project, $hf->rel_path);
+                if ($htmlContent === null) {
+                    continue;
+                }
+                if (preg_match('/<title>(.+?)<\/title>/is', $htmlContent, $tm) === 1) {
+                    $titleVal = trim($tm[1]);
+                    if (isset($seenTitles[$titleVal])) {
+                        $dupTitles[] = "{$hf->rel_path}";
+                    }
+                    $seenTitles[$titleVal] = true;
+                } else {
+                    $missingMeta[] = "{$hf->rel_path} (title)";
+                }
+                if (preg_match('/name=["\']description["\']/i', $htmlContent) !== 1) {
+                    $missingMeta[] = "{$hf->rel_path} (description)";
+                }
+                preg_match_all('/href=["\']([a-z0-9_-]+\.html)["\']/i', $htmlContent, $lm);
+                foreach (array_unique($lm[1] ?? []) as $target) {
+                    if ($this->workspace->readFile($project, 'public/'.$target) === null) {
+                        $brokenHtmlLinks[] = "{$hf->rel_path} -> {$target}";
+                    }
+                }
+            }
+
+            if ($missingMeta === [] && $dupTitles === []) {
                 $passed++;
-                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'passed', 'detail' => 'Primary HTML includes <title> and meta description.'];
+                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'passed', 'detail' => "Validated unique <title> and meta description across {$htmlFiles->count()} HTML page(s)."];
             } else {
                 $failed++;
-                $missing = trim((! $hasTitle ? 'title ' : '').(! $hasDesc ? 'description' : ''));
-                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'failed', 'detail' => "Missing SEO tag(s): {$missing}."];
-                $defects[] = ['severity' => 'medium', 'description' => "Missing SEO tag(s): {$missing}", 'root_cause' => 'Incomplete HTML head metadata.', 'file' => 'public/index.html'];
+                $detail = trim(($missingMeta ? 'Missing: '.implode(', ', array_slice($missingMeta, 0, 5)).'. ' : '').($dupTitles ? 'Duplicate titles: '.implode(', ', array_slice($dupTitles, 0, 5)) : ''));
+                $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'failed', 'detail' => $detail];
+                $defects[] = ['severity' => 'medium', 'description' => $detail, 'root_cause' => 'Incomplete or duplicate HTML SEO tags.', 'file' => 'public/index.html'];
+            }
+
+            if ($brokenHtmlLinks === []) {
+                $passed++;
+                $checks[] = ['id' => 'multipage-links', 'category' => 'navigation', 'status' => 'passed', 'detail' => "All internal HTML links across {$htmlFiles->count()} page(s) resolve cleanly."];
+            } else {
+                $failed++;
+                $detail = 'Broken page links: '.implode(', ', array_slice($brokenHtmlLinks, 0, 6));
+                $checks[] = ['id' => 'multipage-links', 'category' => 'navigation', 'status' => 'failed', 'detail' => $detail];
+                $defects[] = ['severity' => 'high', 'description' => $detail, 'root_cause' => 'Referenced internal HTML page missing.', 'file' => 'public/index.html'];
             }
         } else {
             $skipped++;
-            $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'skipped_with_reason', 'detail' => 'No static index.html entry in selected stack.'];
+            $checks[] = ['id' => 'seo-meta', 'category' => 'seo', 'status' => 'skipped_with_reason', 'detail' => 'No static HTML pages in selected stack.'];
         }
 
         // README local Markdown link verification

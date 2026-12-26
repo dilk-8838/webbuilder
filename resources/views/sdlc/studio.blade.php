@@ -215,11 +215,37 @@ function sdlcStudio(cfg) {
         brandPreview: null,
         changePrompt: '',
         busy: false,
+        stepping: false,
         notice: '',
 
         init() {
             this.pollEvents();
             setInterval(() => this.pollEvents(), 3500);
+            if (this.project.status === 'in_progress') {
+                this.autoStep();
+            }
+        },
+
+        async autoStep() {
+            if (this.stepping) return;
+            this.stepping = true;
+            try {
+                while (this.project.status === 'in_progress' && !this.project.paused_at) {
+                    const res = await fetch(this.baseUrl + '/step', {
+                        method: 'POST',
+                        headers: { 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
+                    });
+                    if (!res.ok) break;
+                    const data = await res.json();
+                    if (data.project) {
+                        this.project = data.project;
+                    }
+                    await this.pollEvents();
+                    if (this.project.status !== 'in_progress') break;
+                }
+            } finally {
+                this.stepping = false;
+            }
         },
 
         async pollEvents() {
@@ -251,7 +277,10 @@ function sdlcStudio(cfg) {
                 method: 'POST',
                 headers: { 'X-CSRF-TOKEN': this.csrf, 'Accept': 'application/json' },
             });
-            if (res.ok) await this.reloadProject();
+            if (res.ok) {
+                await this.reloadProject();
+                if (name === 'resume') this.autoStep();
+            }
             await this.pollEvents();
             this.busy = false;
         },
@@ -266,6 +295,7 @@ function sdlcStudio(cfg) {
             if (res.ok) {
                 await this.reloadProject();
                 this.notice = 'Phase ' + num + ' approved.';
+                if (this.project.status === 'in_progress') this.autoStep();
             }
             await this.pollEvents();
             this.busy = false;

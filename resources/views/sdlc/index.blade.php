@@ -50,13 +50,19 @@
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="text-slate-400">Mode:</span>
-                        <select name="mode" class="rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white">
-                            <option value="guided" class="bg-slate-900">Guided (approve key phases)</option>
-                            <option value="autonomous" class="bg-slate-900">Autonomous (auto-advance)</option>
-                            <option value="manual" class="bg-slate-900">Manual Review (every phase)</option>
-                        </select>
+                    <div class="flex flex-wrap items-center gap-3 text-xs">
+                        <div class="flex items-center gap-2">
+                            <span class="text-slate-400">Mode:</span>
+                            <select name="mode" class="rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white">
+                                <option value="guided" class="bg-slate-900">Guided (approve key phases)</option>
+                                <option value="autonomous" class="bg-slate-900">Autonomous (auto-advance)</option>
+                                <option value="manual" class="bg-slate-900">Manual Review (every phase)</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <label for="page_count" class="text-slate-400">Pages:</label>
+                            <input id="page_count" name="page_count" type="number" min="1" max="25" placeholder="Auto (1–25)" class="w-28 rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-400/70" />
+                        </div>
                     </div>
                     <button type="submit" class="rounded-xl px-5 py-2.5 text-sm font-semibold text-slate-950 hover:brightness-110" style="background: linear-gradient(110deg, var(--wb-accent-a), var(--wb-accent-b));">
                         Start 7-Phase Build

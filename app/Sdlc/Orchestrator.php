@@ -38,8 +38,13 @@ class Orchestrator
         ?string $name = null,
         string $mode = 'guided',
         ?string $preferredStack = null,
+        ?int $pageCount = null,
     ): Project {
         $analysis = ComplexityClassifier::analyze($prompt, $preferredStack);
+        $pages = PagePlanner::plan($prompt, $analysis['project_type'], $analysis['selected_stack'], $pageCount);
+        $analysis['pages'] = $pages;
+        $analysis['page_count'] = count($pages);
+
         $cleanName = trim((string) $name) !== ''
             ? mb_substr(trim((string) $name), 0, 80)
             : mb_substr(trim(preg_replace('/\s+/', ' ', $prompt) ?? 'New Project'), 0, 56);
@@ -61,6 +66,7 @@ class Orchestrator
                 'type' => $analysis['project_type'],
                 'complexity' => $analysis['complexity'],
                 'stack' => $analysis['selected_stack'],
+                'page_count' => count($pages),
                 'modules' => $analysis['modules'],
                 'needs_auth' => $analysis['needs_auth'],
                 'needs_database' => $analysis['needs_database'],
@@ -113,7 +119,7 @@ class Orchestrator
             'scaffold',
         );
 
-        $this->logEvent($project, 1, 'orchestrator', 'info', "Project initialized ({$analysis['project_type']}, {$analysis['complexity']}, {$analysis['selected_stack']}, mode: {$project->mode}).");
+        $this->logEvent($project, 1, 'orchestrator', 'info', "Project initialized ({$analysis['project_type']}, {$analysis['complexity']}, {$analysis['selected_stack']}, ".count($pages)." page(s), mode: {$project->mode}).");
         $this->recalculateProgress($project);
 
         return $project->fresh(['phases.tasks']);
@@ -319,18 +325,23 @@ class Orchestrator
         $this->logEvent($project, $phase->phase_number, $task->specialist, 'info', "[{$task->task_key}] {$task->title}");
 
         try {
-            $result = match ($task->task_key) {
-                'p1_plan' => $this->runP1Plan($project),
-                'p1_scaffold' => $this->runP1Scaffold($project),
-                'p2_srs' => $this->runP2Srs($project),
-                'p3_architecture' => $this->runP3Architecture($project),
-                'p3_design' => $this->runP3Design($project),
-                'p4_implement' => $this->runP4Implement($project),
-                'p5_qa' => $this->runP5Qa($project),
-                'p6_delivery' => $this->runP6Delivery($project),
-                'p7_memory' => $this->runP7Memory($project),
-                default => ['tokens' => 0, 'summary' => 'No-op task'],
-            };
+            if (str_starts_with($task->task_key, 'p4_page:')) {
+                $result = $this->runP4Page($project, substr($task->task_key, 8));
+            } else {
+                $result = match ($task->task_key) {
+                    'p1_plan' => $this->runP1Plan($project),
+                    'p1_scaffold' => $this->runP1Scaffold($project),
+                    'p2_srs' => $this->runP2Srs($project),
+                    'p3_architecture' => $this->runP3Architecture($project),
+                    'p3_design' => $this->runP3Design($project),
+                    'p4_implement' => $this->runP4Implement($project),
+                    'p4_finalize' => $this->runP4Finalize($project),
+                    'p5_qa' => $this->runP5Qa($project),
+                    'p6_delivery' => $this->runP6Delivery($project),
+                    'p7_memory' => $this->runP7Memory($project),
+                    default => ['tokens' => 0, 'summary' => 'No-op task'],
+                };
+            }
 
             $tokens = (int) ($result['tokens'] ?? 0);
             $task->update([
@@ -356,9 +367,15 @@ class Orchestrator
         $a = $project->prompt_analysis ?? ComplexityClassifier::analyze($project->prompt, $project->selected_stack);
         $budget = CostEstimator::complexityBudget($project->complexity);
 
+        $pagesList = implode("\n", array_map(
+            fn ($p) => "- `{$p['path']}` — **{$p['title']}**: {$p['purpose']}",
+            $a['pages'] ?? [['path' => '/', 'title' => 'Home', 'purpose' => 'Main landing page.']],
+        ));
+
         $doc = "# Phase 1: Project Plan & Feasibility — {$project->name}\n\n"
             ."## Original Prompt\n{$project->prompt}\n\n"
-            ."## Classification\n- **Type:** `{$project->project_type}`\n- **Complexity:** `{$project->complexity}`\n- **Selected Stack:** `{$project->selected_stack}`\n- **Reasoning:** {$a['stack_reason']}\n\n"
+            ."## Classification\n- **Type:** `{$project->project_type}`\n- **Complexity:** `{$project->complexity}`\n- **Selected Stack:** `{$project->selected_stack}`\n- **Planned Pages:** ".count($a['pages'] ?? [1])."\n- **Reasoning:** {$a['stack_reason']}\n\n"
+            ."## Planned Sitemap\n{$pagesList}\n\n"
             ."## Planned Modules\n".implode("\n", array_map(fn ($m) => "- `{$m}`", $a['modules'] ?? []))."\n\n"
             ."## Feasibility & Cost Estimate\n- **Database Needed:** ".($a['needs_database'] ? 'Yes' : 'No')
             ."\n- **Auth Needed:** ".($a['needs_auth'] ? 'Yes' : 'No')
@@ -478,19 +495,73 @@ class Orchestrator
         return ['tokens' => $tokens, 'palette' => $design['palette'], 'tagline' => $brand['tagline'], 'logo_style' => $brand['logo_style']];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Generates the shared stylesheet & layout shell during Phase 4 (single-page builds write index right here).
+     *
+     * @return array<string, mixed>
+     */
     private function runP4Implement(Project $project): array
     {
-        $designArtifact = $project->artifacts()->where('kind', 'design-system')->first();
-        $design = $designArtifact ? (json_decode($designArtifact->content, true) ?: []) : [];
-        $pal = $design['palette'] ?? ['bg' => '#0b1120', 'surface' => '#111827', 'text' => '#f8fafc', 'muted' => '#94a3b8', 'accent' => '#38bdf8'];
+        $pal = $this->projectPalette($project);
+        $pages = $this->projectPages($project);
 
-        $headline = $project->name;
-        $subheadline = mb_substr($project->prompt, 0, 220);
+        $css = ":root{--bg:{$pal['bg']};--surface:{$pal['surface']};--text:{$pal['text']};--muted:{$pal['muted']};--accent:{$pal['accent']};}"
+            ."*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;line-height:1.6}"
+            .".wrap{max-width:1120px;margin:0 auto;padding:24px}.nav{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid rgba(148,163,184,.2)}"
+            .".nav-links{display:flex;flex-wrap:wrap;gap:14px;align-items:center}.nav-links a{color:var(--muted);text-decoration:none;font-size:14px}.nav-links a:hover,.nav-links a.active{color:var(--text)}"
+            .".btn{background:var(--accent);color:#0b1120;padding:10px 20px;border-radius:10px;text-decoration:none;font-weight:600;display:inline-block}"
+            .".hero{padding:64px 0 44px}.hero h1{font-size:clamp(2rem,4.6vw,3.4rem);line-height:1.08;margin:0 0 16px}.muted{color:var(--muted);max-width:680px}"
+            .".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;margin:28px 0}"
+            .".card{background:var(--surface);border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:24px}"
+            .".footer-links{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px}.footer-links a{color:var(--muted);text-decoration:none;font-size:13px}.footer-links a:hover{color:var(--text)}"
+            ."footer{border-top:1px solid rgba(148,163,184,.2);padding:28px 0;color:var(--muted);font-size:14px;margin-top:36px}";
+
+        $written = [];
+        if ($project->selected_stack === 'react-vite') {
+            $this->workspace->writeFile($project, 'src/styles/index.css', $css, 'frontend', 'scaffold');
+            $written[] = 'src/styles/index.css';
+        } elseif ($project->selected_stack === 'laravel-sqlite') {
+            $safeName = e($project->name);
+            $layout = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>@yield('title', '{$safeName}')</title><meta name=\"description\" content=\"@yield('description', '{$safeName}')\"><style>{$css}</style></head><body><div class=\"wrap\">@yield('content')</div></body></html>\n";
+            $this->workspace->writeFile($project, 'resources/views/layouts/app.blade.php', $layout, 'frontend', 'scaffold');
+            $written[] = 'resources/views/layouts/app.blade.php';
+        } else {
+            $this->workspace->writeFile($project, 'public/assets/style.css', $css, 'frontend', 'scaffold');
+            $written[] = 'public/assets/style.css';
+        }
+
+        // For 1-page projects, build the primary page immediately to keep fast path single-step.
+        if (count($pages) <= 1) {
+            $pageRes = $this->runP4Page($project, 'home');
+            $this->runP4Finalize($project);
+
+            return [
+                'tokens' => $pageRes['tokens'],
+                'files_written' => array_merge($written, [$pageRes['file'], 'README.md']),
+            ];
+        }
+
+        return ['tokens' => 0, 'files_written' => $written, 'pages_queued' => count($pages)];
+    }
+
+    /**
+     * Generates one individual page file (safe for serverless stepping across 20-25 pages).
+     *
+     * @return array{tokens: int, file: string, slug: string}
+     */
+    private function runP4Page(Project $project, string $slug): array
+    {
+        $pages = $this->projectPages($project);
+        $page = collect($pages)->firstWhere('slug', $slug) ?? $pages[0];
+
+        $headline = $page['slug'] === 'home' ? $project->name : $page['title'].' — '.$project->name;
+        $subheadline = $page['slug'] === 'home'
+            ? mb_substr($project->prompt, 0, 220)
+            : $page['purpose'];
         $features = [
-            ['title' => 'Clear architecture', 'description' => 'Structured and maintainable from day one.'],
-            ['title' => 'Responsive design', 'description' => 'Looks sharp across desktop, tablet, and mobile.'],
-            ['title' => 'Security-first setup', 'description' => 'Safe links, zero exposed secrets, clean output escaping.'],
+            ['title' => $page['title'].' overview', 'description' => $page['purpose']],
+            ['title' => 'Clear navigation', 'description' => 'Consistent layout and links across all '.count($pages).' page(s).'],
+            ['title' => 'Responsive & accessible', 'description' => 'Built with semantic HTML, legible contrast, and zero inline scripts.'],
         ];
         $tokens = 0;
 
@@ -498,9 +569,11 @@ class Orchestrator
             try {
                 $resp = $this->ai->complete(
                     SpecialistRegistry::get('frontend_engineer')['system_prompt'],
-                    "Write crisp homepage copy as raw JSON {headline, subheadline, cta, features:[{title,description},{title,description},{title,description}]} for: {$project->name} — {$project->prompt}.",
+                    "Write crisp page copy for the \"{$page['title']}\" page ({$page['purpose']}) of {$project->name} — {$project->prompt}. "
+                    .'Do NOT invent fake addresses, phone numbers, testimonials, or prices. '
+                    .'Return raw JSON: {"headline":"","subheadline":"","features":[{"title":"","description":""},{"title":"","description":""},{"title":"","description":""}]}.',
                     0.45,
-                    480,
+                    360,
                 );
                 $tokens = (int) ($resp['tokens'] ?? 0);
                 $parsed = AiClient::extractJsonObject($resp['text']);
@@ -519,50 +592,99 @@ class Orchestrator
         }
 
         $safeName = e($project->name);
+        $safeTitle = e($page['slug'] === 'home' ? $project->name : $page['title'].' — '.$project->name);
         $safeHead = e($headline);
         $safeSub = e($subheadline);
+        $metaDesc = e(mb_substr($subheadline, 0, 155));
+
+        $navItems = array_slice($pages, 0, 7);
+        $navLinksHtml = '';
+        $footerLinksHtml = '';
+        foreach ($navItems as $np) {
+            $href = $project->selected_stack === 'static-html'
+                ? ($np['slug'] === 'home' ? 'index.html' : $np['slug'].'.html')
+                : $np['path'];
+            $active = $np['slug'] === $page['slug'] ? ' class="active"' : '';
+            $navLinksHtml .= '<a href="'.e($href)."\"{$active}>".e($np['title']).'</a>';
+        }
+        foreach ($pages as $fp) {
+            $href = $project->selected_stack === 'static-html'
+                ? ($fp['slug'] === 'home' ? 'index.html' : $fp['slug'].'.html')
+                : $fp['path'];
+            $footerLinksHtml .= '<a href="'.e($href).'">'.e($fp['title']).'</a>';
+        }
+
         $cardsHtml = '';
         foreach ($features as $f) {
             $cardsHtml .= '<article class="card"><h3>'.e((string) $f['title']).'</h3><p>'.e((string) ($f['description'] ?? '')).'</p></article>';
         }
+        $ctaHref = $project->selected_stack === 'static-html'
+            ? (collect($pages)->contains('slug', 'contact') ? 'contact.html' : '#contact')
+            : (collect($pages)->contains('slug', 'contact') ? '/contact' : '#contact');
 
-        $css = ":root{--bg:{$pal['bg']};--surface:{$pal['surface']};--text:{$pal['text']};--muted:{$pal['muted']};--accent:{$pal['accent']};}"
-            ."*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;line-height:1.6}"
-            .".wrap{max-width:1080px;margin:0 auto;padding:24px}.nav{display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid rgba(148,163,184,.2)}"
-            .".btn{background:var(--accent);color:#0b1120;padding:10px 20px;border-radius:10px;text-decoration:none;font-weight:600;display:inline-block}"
-            .".hero{padding:80px 0 56px}.hero h1{font-size:clamp(2.2rem,5vw,3.8rem);line-height:1.08;margin:0 0 16px}.muted{color:var(--muted);max-width:640px}"
-            .".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;margin:32px 0}"
-            .".card{background:var(--surface);border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:24px}"
-            ."footer{border-top:1px solid rgba(148,163,184,.2);padding:28px 0;color:var(--muted);font-size:14px}";
-
-        $html = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            ."<title>{$safeName}</title><meta name=\"description\" content=\"{$safeSub}\">"
-            ."<meta property=\"og:title\" content=\"{$safeName}\"><meta property=\"og:description\" content=\"{$safeSub}\">"
-            ."<link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\"><link rel=\"stylesheet\" href=\"assets/style.css\"></head>"
-            ."<body><div class=\"wrap\"><header class=\"nav\"><span style=\"display:inline-flex;align-items:center;gap:10px\"><img src=\"assets/branding/logo.svg\" width=\"28\" height=\"28\" alt=\"\"><strong>{$safeName}</strong></span><a class=\"btn\" href=\"#contact\">Get started</a></header>"
-            ."<main><section class=\"hero\"><h1>{$safeHead}</h1><p class=\"muted\">{$safeSub}</p><p style=\"margin-top:24px\"><a class=\"btn\" href=\"#features\">Explore</a></p></section>"
-            ."<section id=\"features\" class=\"grid\">{$cardsHtml}</section>"
-            ."<section id=\"contact\" class=\"card\"><h2>Get in touch</h2><p class=\"muted\">Ready to start? Reach out anytime.</p></section></main>"
-            ."<footer>© ".date('Y')." {$safeName}. Generated via TenMin 7-Phase SDLC Engine.</footer></div></body></html>\n";
-
-        $written = [];
         if ($project->selected_stack === 'react-vite') {
-            $appJsx = "export default function App() {\n  return (\n    <div className=\"wrap\">\n      <header className=\"nav\"><strong>{$safeName}</strong><a className=\"btn\" href=\"#contact\">Get started</a></header>\n      <main>\n        <section className=\"hero\"><h1>{$safeHead}</h1><p className=\"muted\">{$safeSub}</p></section>\n        <section id=\"features\" className=\"grid\">{$cardsHtml}</section>\n      </main>\n    </div>\n  );\n}\n";
-            $this->workspace->writeFile($project, 'src/App.jsx', $appJsx, 'frontend', $tokens > 0 ? 'ai' : 'scaffold');
-            $this->workspace->writeFile($project, 'src/styles/index.css', $css, 'frontend', 'scaffold');
-            $written = ['src/App.jsx', 'src/styles/index.css'];
+            $component = str_replace('-', '', ucwords($page['slug'], '-')).'Page';
+            $content = "export default function {$component}() {\n  return (\n    <div className=\"wrap\">\n      <header className=\"nav\"><strong>{$safeName}</strong><nav className=\"nav-links\">{$navLinksHtml}</nav></header>\n      <main><section className=\"hero\"><h1>{$safeHead}</h1><p className=\"muted\">{$safeSub}</p></section><section className=\"grid\">{$cardsHtml}</section></main>\n      <footer>© ".date('Y')." {$safeName}</footer>\n    </div>\n  );\n}\n";
         } elseif ($project->selected_stack === 'laravel-sqlite') {
-            $blade = "@extends('layouts.app')\n@section('title', '{$safeName}')\n@section('content')\n<style>{$css}</style>\n<div class=\"wrap\"><header class=\"nav\"><strong>{$safeName}</strong><a class=\"btn\" href=\"#contact\">Get started</a></header><main><section class=\"hero\"><h1>{$safeHead}</h1><p class=\"muted\">{$safeSub}</p></section><section id=\"features\" class=\"grid\">{$cardsHtml}</section></main><footer>© ".date('Y')." {$safeName}</footer></div>\n@endsection\n";
-            $this->workspace->writeFile($project, 'resources/views/pages/home.blade.php', $blade, 'frontend', $tokens > 0 ? 'ai' : 'scaffold');
-            $written = ['resources/views/pages/home.blade.php'];
+            $content = "@extends('layouts.app')\n@section('title', '{$safeTitle}')\n@section('description', '{$metaDesc}')\n@section('content')\n<header class=\"nav\"><strong>{$safeName}</strong><nav class=\"nav-links\">{$navLinksHtml}</nav></header>\n<main><section class=\"hero\"><h1>{$safeHead}</h1><p class=\"muted\">{$safeSub}</p><p><a class=\"btn\" href=\"{$ctaHref}\">Get in touch</a></p></section><section class=\"grid\">{$cardsHtml}</section></main>\n<footer><div>© ".date('Y')." {$safeName}</div><div class=\"footer-links\">{$footerLinksHtml}</div></footer>\n@endsection\n";
         } else {
-            $this->workspace->writeFile($project, 'public/index.html', $html, 'frontend', $tokens > 0 ? 'ai' : 'scaffold');
-            $this->workspace->writeFile($project, 'public/assets/style.css', $css, 'frontend', 'scaffold');
-            $written = ['public/index.html', 'public/assets/style.css'];
+            $directoryHtml = $page['slug'] === 'sitemap'
+                ? '<section class="card"><h2>All Pages</h2><ul>'.implode('', array_map(fn ($p) => '<li><a href="'.e($p['slug'] === 'home' ? 'index.html' : $p['slug'].'.html').'" style="color:var(--accent)">'.e($p['title']).'</a> — '.e($p['purpose']).'</li>', $pages)).'</ul></section>'
+                : '';
+            $content = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                ."<title>{$safeTitle}</title><meta name=\"description\" content=\"{$metaDesc}\">"
+                ."<meta property=\"og:title\" content=\"{$safeTitle}\"><meta property=\"og:description\" content=\"{$metaDesc}\">"
+                ."<link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\"><link rel=\"stylesheet\" href=\"assets/style.css\"></head>"
+                ."<body><div class=\"wrap\"><header class=\"nav\"><a href=\"index.html\" style=\"display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none\"><img src=\"assets/branding/logo.svg\" width=\"28\" height=\"28\" alt=\"\"><strong>{$safeName}</strong></a><nav class=\"nav-links\">{$navLinksHtml}</nav></header>"
+                ."<main><section class=\"hero\"><h1>{$safeHead}</h1><p class=\"muted\">{$safeSub}</p><p style=\"margin-top:24px\"><a class=\"btn\" href=\"{$ctaHref}\">Get in touch</a></p></section>"
+                ."<section class=\"grid\">{$cardsHtml}</section>{$directoryHtml}"
+                ."<section id=\"contact\" class=\"card\"><h2>Next step</h2><p class=\"muted\">Ready to continue? Use the contact page to reach out.</p></section></main>"
+                ."<footer><div>© ".date('Y')." {$safeName}. Generated via TenMin 7-Phase SDLC Engine.</div><div class=\"footer-links\">{$footerLinksHtml}</div></footer></div></body></html>\n";
+        }
+
+        $this->workspace->writeFile($project, $page['file'], $content, 'frontend', $tokens > 0 ? 'ai' : 'scaffold');
+
+        return ['tokens' => $tokens, 'file' => $page['file'], 'slug' => $page['slug']];
+    }
+
+    /** @return array<string, mixed> */
+    private function runP4Finalize(Project $project): array
+    {
+        $pages = $this->projectPages($project);
+        $written = [];
+
+        if ($project->selected_stack === 'laravel-sqlite') {
+            $routeLines = "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\n";
+            foreach ($pages as $p) {
+                $view = $p['slug'] === 'home' ? 'pages.home' : 'pages.'.$p['slug'];
+                $routeLines .= "Route::get('{$p['path']}', fn () => view('{$view}'))->name('{$p['slug']}');\n";
+            }
+            $this->workspace->writeFile($project, 'routes/web.php', $routeLines, 'backend', 'scaffold');
+            $written[] = 'routes/web.php';
+        } elseif ($project->selected_stack === 'react-vite') {
+            $imports = '';
+            $entries = '';
+            foreach ($pages as $p) {
+                $comp = str_replace('-', '', ucwords($p['slug'], '-')).'Page';
+                $imports .= "import {$comp} from './pages/{$comp}.jsx';\n";
+                $entries .= "  '{$p['path']}': {$comp},\n";
+            }
+            $appJsx = "{$imports}\nconst ROUTES = {\n{$entries}};\n\nexport default function App() {\n  const Page = ROUTES[window.location.pathname] || ROUTES['/'];\n  return <Page />;\n}\n";
+            $this->workspace->writeFile($project, 'src/App.jsx', $appJsx, 'frontend', 'scaffold');
+            $written[] = 'src/App.jsx';
+        } else {
+            $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+            foreach ($pages as $p) {
+                $loc = $p['slug'] === 'home' ? 'index.html' : $p['slug'].'.html';
+                $xml .= "  <url><loc>https://example.com/{$loc}</loc></url>\n";
+            }
+            $xml .= "</urlset>\n";
+            $this->workspace->writeFile($project, 'public/sitemap.xml', $xml, 'seo', 'scaffold');
+            $written[] = 'public/sitemap.xml';
         }
 
         $project->requirements()->whereIn('category', ['FR', 'UI'])->update([
-            'file_ref' => $written[0],
+            'file_ref' => $pages[0]['file'],
             'status' => 'implemented',
         ]);
         $this->readmeGenerator->generate($project);
@@ -570,9 +692,29 @@ class Orchestrator
             'file_ref' => 'README.md',
             'status' => 'implemented',
         ]);
-        $this->workspace->createCheckpoint($project, 'Phase 4 Implementation Snapshot', 4, array_merge($written, ['README.md']));
+        $this->workspace->createCheckpoint($project, 'Phase 4 Implementation Snapshot ('.count($pages).' pages)', 4, array_merge($written, ['README.md']));
 
-        return ['tokens' => $tokens, 'files_written' => array_merge($written, ['README.md'])];
+        return ['tokens' => 0, 'pages_built' => count($pages), 'files_written' => array_merge($written, ['README.md'])];
+    }
+
+    /** @return array{bg: string, surface: string, text: string, muted: string, accent: string} */
+    private function projectPalette(Project $project): array
+    {
+        $designArtifact = $project->artifacts()->where('kind', 'design-system')->first();
+        $design = $designArtifact ? (json_decode($designArtifact->content, true) ?: []) : [];
+
+        return $design['palette'] ?? ['bg' => '#0b1120', 'surface' => '#111827', 'text' => '#f8fafc', 'muted' => '#94a3b8', 'accent' => '#38bdf8'];
+    }
+
+    /** @return list<array{slug: string, path: string, file: string, title: string, purpose: string}> */
+    private function projectPages(Project $project): array
+    {
+        $a = $project->prompt_analysis ?? [];
+        if (! empty($a['pages']) && is_array($a['pages'])) {
+            return array_values($a['pages']);
+        }
+
+        return PagePlanner::plan($project->prompt, $project->project_type, $project->selected_stack, 1);
     }
 
     /** @return array<string, mixed> */
@@ -651,6 +793,33 @@ class Orchestrator
     /** @return array<int, list<array<string, mixed>>> */
     private function buildTaskPlan(array $analysis): array
     {
+        $pages = $analysis['pages'] ?? [];
+        $p4Tasks = [
+            ['key' => 'p4_implement', 'specialist' => 'frontend_engineer', 'title' => count($pages) > 1 ? 'Generate shared layout & stylesheet' : 'Generate source code & checkpoint snapshot', 'depends_on' => ['p3_architecture', 'p3_design']],
+        ];
+        $p5Dep = 'p4_implement';
+
+        if (count($pages) > 1) {
+            $pageKeys = [];
+            foreach ($pages as $p) {
+                $key = 'p4_page:'.$p['slug'];
+                $pageKeys[] = $key;
+                $p4Tasks[] = [
+                    'key' => $key,
+                    'specialist' => 'frontend_engineer',
+                    'title' => "Build page: {$p['title']} ({$p['path']})",
+                    'depends_on' => ['p4_implement'],
+                ];
+            }
+            $p4Tasks[] = [
+                'key' => 'p4_finalize',
+                'specialist' => 'documentation_agent',
+                'title' => 'Wire routes/sitemap, README & Phase 4 snapshot',
+                'depends_on' => $pageKeys,
+            ];
+            $p5Dep = 'p4_finalize';
+        }
+
         return [
             1 => [
                 ['key' => 'p1_plan', 'specialist' => 'system_architect', 'title' => 'Classify scope, feasibility, stack & cost estimate', 'depends_on' => []],
@@ -663,11 +832,9 @@ class Orchestrator
                 ['key' => 'p3_architecture', 'specialist' => 'system_architect', 'title' => 'Produce HLD/LLD & security architecture', 'depends_on' => ['p2_srs']],
                 ['key' => 'p3_design', 'specialist' => 'ui_ux_designer', 'title' => 'Create tailored visual design system tokens', 'depends_on' => ['p2_srs']],
             ],
-            4 => [
-                ['key' => 'p4_implement', 'specialist' => 'frontend_engineer', 'title' => 'Generate source code & checkpoint snapshot', 'depends_on' => ['p3_architecture', 'p3_design']],
-            ],
+            4 => $p4Tasks,
             5 => [
-                ['key' => 'p5_qa', 'specialist' => 'qa_engineer', 'title' => 'Run syntax, secret, XSS & honesty QA checks', 'depends_on' => ['p4_implement']],
+                ['key' => 'p5_qa', 'specialist' => 'qa_engineer', 'title' => 'Run syntax, secret, XSS & honesty QA checks', 'depends_on' => [$p5Dep]],
             ],
             6 => [
                 ['key' => 'p6_delivery', 'specialist' => 'devops_engineer', 'title' => 'Prepare delivery package, guide & rollback plan', 'depends_on' => ['p5_qa']],
