@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Site extends Model
@@ -13,6 +14,7 @@ class Site extends Model
     use HasUuids;
 
     protected $fillable = [
+        'user_id',
         'name',
         'slug',
         'category',
@@ -21,6 +23,12 @@ class Site extends Model
         'published_document',
         'published_at',
     ];
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 
     protected function casts(): array
     {

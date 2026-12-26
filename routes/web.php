@@ -2,27 +2,42 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LiveSiteController;
 use App\Http\Controllers\SiteController;
 use Illuminate\Support\Facades\Route;
 
+// Public landing & auth
 Route::get('/', [HomeController::class, 'index'])->name('home');
-Route::get('/dashboard', [SiteController::class, 'dashboard'])->name('dashboard');
+Route::get('/api/ai/status', [SiteController::class, 'aiStatus'])->name('api.ai.status');
 
-Route::post('/sites', [SiteController::class, 'store'])->name('sites.store');
-Route::post('/sites/generate', [SiteController::class, 'generate'])->middleware('throttle:20,1')->name('sites.generate');
-Route::post('/sites/{site}/duplicate', [SiteController::class, 'duplicate'])->name('sites.duplicate');
-Route::delete('/sites/{site}', [SiteController::class, 'destroy'])->name('sites.destroy');
-Route::get('/sites/{site}/export', [SiteController::class, 'export'])->name('sites.export');
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:15,1')->name('login.attempt');
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register.store');
+});
 
-Route::get('/editor/{site}', [SiteController::class, 'editor'])->name('sites.editor');
-Route::match(['get', 'post'], '/preview/{site}', [SiteController::class, 'preview'])->name('sites.preview');
+// Protected builder workspace & APIs (requires login + ownership check on every site)
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/account', [AuthController::class, 'account'])->name('account');
+    Route::patch('/account/profile', [AuthController::class, 'updateProfile'])->name('account.profile');
+    Route::patch('/account/password', [AuthController::class, 'updatePassword'])->name('account.password');
+    Route::delete('/account', [AuthController::class, 'destroyAccount'])->name('account.destroy');
 
-Route::prefix('api')->group(function () {
-    Route::get('/ai/status', [SiteController::class, 'aiStatus'])->name('api.ai.status');
+    Route::get('/dashboard', [SiteController::class, 'dashboard'])->name('dashboard');
+    Route::post('/sites', [SiteController::class, 'store'])->name('sites.store');
+    Route::post('/sites/generate', [SiteController::class, 'generate'])->middleware('throttle:20,1')->name('sites.generate');
+    Route::post('/sites/{site}/duplicate', [SiteController::class, 'duplicate'])->name('sites.duplicate');
+    Route::delete('/sites/{site}', [SiteController::class, 'destroy'])->name('sites.destroy');
+    Route::get('/sites/{site}/export', [SiteController::class, 'export'])->name('sites.export');
 
-    Route::prefix('sites')->group(function () {
+    Route::get('/editor/{site}', [SiteController::class, 'editor'])->name('sites.editor');
+    Route::match(['get', 'post'], '/preview/{site}', [SiteController::class, 'preview'])->name('sites.preview');
+
+    Route::prefix('api/sites')->group(function () {
         Route::get('/', [SiteController::class, 'apiIndex'])->name('api.sites.index');
         Route::get('/{site}', [SiteController::class, 'apiShow'])->name('api.sites.show');
         Route::post('/{site}/duplicate', [SiteController::class, 'duplicate'])->name('api.sites.duplicate');
@@ -44,7 +59,7 @@ Route::prefix('api')->group(function () {
     });
 });
 
-// Live published websites
+// Public live published websites
 Route::post('/live/{slug}/contact', [LiveSiteController::class, 'submitContact'])->middleware('throttle:15,1')->name('live.contact');
 Route::post('/live/{slug}/checkout', [LiveSiteController::class, 'createCheckout'])->middleware('throttle:20,1')->name('live.checkout');
 Route::get('/sites/{slug}', [LiveSiteController::class, 'show'])->name('live.show');

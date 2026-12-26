@@ -80,16 +80,16 @@
                 <span class="h-2.5 w-2.5 rounded-full" style="background: var(--wb-accent-a); box-shadow: 0 0 14px var(--wb-accent-a);"></span>
                 TenMin
             </a>
-            <nav class="flex items-center gap-6 text-sm text-slate-300">
-                <a href="#studio-controls" class="hidden transition hover:text-white sm:inline">3D Studio</a>
-                <a href="#stages" class="hidden transition hover:text-white sm:inline">Capabilities</a>
-                <a href="#templates" class="hidden transition hover:text-white sm:inline">Templates</a>
-                <a
-                    href="{{ route('dashboard') }}"
-                    class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-white/15"
-                >
-                    My Sites
-                </a>
+            <nav class="flex items-center gap-4 text-sm text-slate-300">
+                <a href="#studio-controls" class="hidden transition hover:text-white md:inline">3D Studio</a>
+                <a href="#templates" class="hidden transition hover:text-white md:inline">Templates</a>
+                @auth
+                    <a href="{{ route('dashboard') }}" class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-white/15">My Sites</a>
+                    <a href="{{ route('account') }}" class="hidden transition hover:text-white sm:inline">Account</a>
+                @else
+                    <a href="{{ route('login') }}" class="transition hover:text-white">Sign in</a>
+                    <a href="{{ route('register') }}" class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-white/15">Get started</a>
+                @endauth
             </nav>
         </div>
     </header>

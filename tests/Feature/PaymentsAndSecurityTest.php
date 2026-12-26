@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\PaymentIntegration;
 use App\Models\Site;
+use App\Models\User;
 use App\Services\SiteSecurityScanner;
 use App\Services\SiteValidator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,6 +17,15 @@ use Tests\TestCase;
 class PaymentsAndSecurityTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected User $user;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->user = User::factory()->create();
+        $this->actingAs($this->user);
+    }
 
     public function test_security_headers_are_set_on_responses(): void
     {
@@ -28,6 +38,7 @@ class PaymentsAndSecurityTest extends TestCase
     public function test_preview_allows_sameorigin_framing_and_escapes_section_ids(): void
     {
         $site = Site::create([
+            'user_id' => $this->user->id,
             'name' => 'SafeSite',
             'slug' => 'safe-site',
             'category' => 'saas',
@@ -57,6 +68,7 @@ class PaymentsAndSecurityTest extends TestCase
     public function test_double_extension_upload_is_rejected(): void
     {
         $site = Site::create([
+            'user_id' => $this->user->id,
             'name' => 'UploadTest',
             'slug' => 'upload-test',
             'category' => 'saas',

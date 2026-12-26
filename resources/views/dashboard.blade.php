@@ -27,6 +27,11 @@
             </a>
             <div class="flex items-center gap-3">
                 <a href="{{ route('home') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-white/35 hover:text-white">3D Studio</a>
+                <a href="{{ route('account') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-white/35 hover:text-white">Account</a>
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200">Log out</button>
+                </form>
                 <a
                     href="{{ route('home') }}"
                     class="rounded-full px-4 py-1.5 text-sm font-semibold text-slate-950 transition hover:brightness-110"

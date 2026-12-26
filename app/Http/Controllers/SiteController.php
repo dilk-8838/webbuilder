@@ -28,10 +28,16 @@ class SiteController extends Controller
 {
     public function dashboard(AiClient $ai): View
     {
-        $sites = Site::withCount(['formSubmissions', 'revisions', 'aiJobs'])
+        $userId = (int) auth()->id();
+        $sites = Site::where('user_id', $userId)
+            ->withCount(['formSubmissions', 'revisions', 'aiJobs'])
             ->latest('updated_at')
             ->get();
-        $submissions = FormSubmission::with('site:id,name')->latest()->limit(20)->get();
+        $submissions = FormSubmission::whereHas('site', fn ($q) => $q->where('user_id', $userId))
+            ->with('site:id,name')
+            ->latest()
+            ->limit(20)
+            ->get();
 
         return view('dashboard', [
             'sites' => $sites,
@@ -47,7 +53,8 @@ class SiteController extends Controller
 
     public function apiIndex(): JsonResponse
     {
-        $sites = Site::withCount(['formSubmissions', 'revisions', 'aiJobs'])
+        $sites = Site::where('user_id', (int) auth()->id())
+            ->withCount(['formSubmissions', 'revisions', 'aiJobs'])
             ->latest('updated_at')
             ->get();
 
@@ -56,6 +63,8 @@ class SiteController extends Controller
 
     public function apiShow(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
+
         return response()->json([
             'site' => $site,
             'revisions' => $site->revisions()->latest('created_at')->limit(20)->get(),
@@ -216,6 +225,7 @@ class SiteController extends Controller
 
     public function duplicate(Site $site): RedirectResponse|JsonResponse
     {
+        $this->authorizeSite($site);
         $copyDoc = $site->draft_document;
         $copyDoc['siteName'] = mb_substr($site->name.' Copy', 0, 80);
         $copy = $this->createSiteWithUniqueSlug($copyDoc);
@@ -229,6 +239,8 @@ class SiteController extends Controller
 
     public function editor(Site $site, AiClient $ai): View
     {
+        $this->authorizeSite($site);
+
         return view('editor', [
             'site' => $site,
             'aiStatus' => $ai->publicStatus(),
@@ -247,6 +259,7 @@ class SiteController extends Controller
 
     public function preview(Request $request, Site $site): Response
     {
+        $this->authorizeSite($site);
         $doc = $request->isMethod('post') && is_array($request->input('document'))
             ? SiteValidator::normalizeDocument($request->input('document'))
             : $site->draft_document;
@@ -266,6 +279,7 @@ class SiteController extends Controller
 
     public function saveDraft(Request $request, Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $data = $request->validate([
             'document' => 'required|array',
             'slug' => 'nullable|string|max:80',
@@ -292,6 +306,7 @@ class SiteController extends Controller
 
     public function publish(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $snapshot = SiteValidator::normalizeDocument($site->draft_document);
         $now = now();
 
@@ -319,6 +334,7 @@ class SiteController extends Controller
 
     public function revisions(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $revisions = $site->revisions()
             ->latest('created_at')
             ->limit(25)
@@ -329,6 +345,7 @@ class SiteController extends Controller
 
     public function restoreRevision(Site $site, SiteRevision $revision): JsonResponse
     {
+        $this->authorizeSite($site);
         abort_if($revision->site_id !== $site->id, 404);
 
         $doc = SiteValidator::normalizeDocument($revision->document);
@@ -345,6 +362,7 @@ class SiteController extends Controller
 
     public function aiEdit(Request $request, Site $site, SiteGenerator $generator): JsonResponse
     {
+        $this->authorizeSite($site);
         @set_time_limit(120);
 
         $data = $request->validate([
@@ -401,6 +419,7 @@ class SiteController extends Controller
 
     public function aiSection(Request $request, Site $site, SiteGenerator $generator): JsonResponse
     {
+        $this->authorizeSite($site);
         @set_time_limit(90);
 
         $data = $request->validate([
@@ -415,6 +434,7 @@ class SiteController extends Controller
 
     public function rewrite(Request $request, Site $site, SiteGenerator $generator): JsonResponse
     {
+        $this->authorizeSite($site);
         @set_time_limit(60);
 
         $data = $request->validate([
@@ -427,6 +447,8 @@ class SiteController extends Controller
 
     public function assets(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
+
         return response()->json([
             'assets' => $site->assets()->get(),
         ]);
@@ -434,11 +456,14 @@ class SiteController extends Controller
 
     public function securityReport(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
+
         return response()->json(SiteSecurityScanner::scan($site->draft_document, $site));
     }
 
     public function securityFix(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $fixed = SiteSecurityScanner::autoFix($site->draft_document);
         $site->update([
             'name' => $fixed['siteName'],
@@ -453,6 +478,8 @@ class SiteController extends Controller
 
     public function payments(Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
+
         return response()->json([
             'payments' => $site->paymentIntegrations()->get()->map(fn (PaymentIntegration $p) => $p->toSafeArray())->values(),
         ]);
@@ -460,6 +487,7 @@ class SiteController extends Controller
 
     public function savePayment(Request $request, Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $data = $request->validate([
             'provider' => 'required|in:razorpay,stripe,paypal',
             'mode' => 'nullable|in:test,live',
@@ -503,6 +531,7 @@ class SiteController extends Controller
 
     public function deletePayment(Site $site, string $provider): JsonResponse
     {
+        $this->authorizeSite($site);
         abort_unless(in_array($provider, ['razorpay', 'stripe', 'paypal'], true), 404);
         $site->paymentIntegrations()->where('provider', $provider)->delete();
 
@@ -514,6 +543,7 @@ class SiteController extends Controller
 
     public function uploadAsset(Request $request, Site $site): JsonResponse
     {
+        $this->authorizeSite($site);
         $data = $request->validate([
             'file' => 'required|file|mimes:jpg,jpeg,png,webp,gif,pdf,docx,txt,md,csv,json,html|max:8192',
         ]);
@@ -550,6 +580,7 @@ class SiteController extends Controller
 
     public function export(Site $site): Response
     {
+        $this->authorizeSite($site);
         $html = HtmlExporter::render($site->draft_document);
 
         return response($html, 200, [
@@ -561,6 +592,7 @@ class SiteController extends Controller
 
     public function destroy(Site $site): RedirectResponse|JsonResponse
     {
+        $this->authorizeSite($site);
         // Strict UUID check guarantees derived storage deletion stays confined to one site folder.
         if (Str::isUuid($site->id)) {
             Storage::disk('public')->deleteDirectory("sites/{$site->id}");
@@ -581,6 +613,7 @@ class SiteController extends Controller
         $slug = $this->uniqueSlug($normalized['siteName']);
 
         $site = Site::create([
+            'user_id' => auth()->id(),
             'name' => $normalized['siteName'],
             'slug' => $slug,
             'category' => $normalized['category'],
@@ -595,6 +628,15 @@ class SiteController extends Controller
         ]);
 
         return $site;
+    }
+
+    private function authorizeSite(Site $site): void
+    {
+        abort_unless(
+            auth()->check() && $site->user_id !== null && (int) $site->user_id === (int) auth()->id(),
+            403,
+            'You do not have access to this website.',
+        );
     }
 
     private function detectRequestedPaymentProvider(string $text): ?string

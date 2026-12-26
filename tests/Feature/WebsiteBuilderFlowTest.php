@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Site;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -14,6 +15,9 @@ class WebsiteBuilderFlowTest extends TestCase
 
     public function test_end_to_end_generate_edit_publish_contact_export_and_delete(): void
     {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
         // 1. Landing page loads
         $this->get('/')->assertOk()->assertSee('TenMin');
 
@@ -97,7 +101,11 @@ class WebsiteBuilderFlowTest extends TestCase
 
     public function test_rewrite_endpoint_returns_rewritten_text(): void
     {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
         $site = Site::create([
+            'user_id' => $user->id,
             'name' => 'Test',
             'slug' => 'test-site',
             'category' => 'saas',
