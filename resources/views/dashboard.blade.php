@@ -26,6 +26,7 @@
                 TenMin
             </a>
             <div class="flex items-center gap-3">
+                <a href="{{ route('sdlc.index') }}" class="rounded-full border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-sm text-sky-200 transition hover:bg-sky-400/20">7-Phase SDLC</a>
                 <a href="{{ route('home') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-white/35 hover:text-white">3D Studio</a>
                 <a href="{{ route('account') }}" class="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-slate-300 transition hover:border-white/35 hover:text-white">Account</a>
                 <form method="POST" action="{{ route('logout') }}">

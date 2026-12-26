@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LiveSiteController;
+use App\Http\Controllers\SdlcProjectController;
 use App\Http\Controllers\SiteController;
 use Illuminate\Support\Facades\Route;
 
@@ -56,6 +57,33 @@ Route::middleware('auth')->group(function () {
         Route::post('/{site}/payments', [SiteController::class, 'savePayment'])->name('api.sites.payments.save');
         Route::delete('/{site}/payments/{provider}', [SiteController::class, 'deletePayment'])->name('api.sites.payments.delete');
         Route::delete('/{site}', [SiteController::class, 'destroy'])->name('api.sites.destroy');
+    });
+
+    // 7-Phase SDLC Website Generation Engine
+    Route::prefix('sdlc')->group(function () {
+        Route::get('/', [SdlcProjectController::class, 'index'])->name('sdlc.index');
+        Route::post('/', [SdlcProjectController::class, 'store'])->middleware('throttle:10,1')->name('sdlc.store');
+        Route::get('/{project}', [SdlcProjectController::class, 'studio'])->name('sdlc.studio');
+        Route::get('/{project}/export', [SdlcProjectController::class, 'export'])->name('sdlc.export');
+        Route::delete('/{project}', [SdlcProjectController::class, 'destroy'])->name('sdlc.destroy');
+    });
+
+    Route::prefix('api/projects')->group(function () {
+        Route::get('/', [SdlcProjectController::class, 'apiIndex'])->name('api.projects.index');
+        Route::post('/', [SdlcProjectController::class, 'store'])->middleware('throttle:10,1')->name('api.projects.store');
+        Route::get('/{project}', [SdlcProjectController::class, 'show'])->name('api.projects.show');
+        Route::get('/{project}/events', [SdlcProjectController::class, 'events'])->name('api.projects.events');
+        Route::post('/{project}/pause', [SdlcProjectController::class, 'pause'])->name('api.projects.pause');
+        Route::post('/{project}/resume', [SdlcProjectController::class, 'resume'])->name('api.projects.resume');
+        Route::post('/{project}/cancel', [SdlcProjectController::class, 'cancel'])->name('api.projects.cancel');
+        Route::post('/{project}/phases/{phase}/approve', [SdlcProjectController::class, 'approvePhase'])->name('api.projects.phases.approve');
+        Route::post('/{project}/tasks/{task}/retry', [SdlcProjectController::class, 'retryTask'])->name('api.projects.tasks.retry');
+        Route::get('/{project}/files/content', [SdlcProjectController::class, 'fileContent'])->name('api.projects.files.content');
+        Route::post('/{project}/changes', [SdlcProjectController::class, 'applyChange'])->middleware('throttle:15,1')->name('api.projects.changes');
+        Route::post('/{project}/checkpoints/{checkpoint}/restore', [SdlcProjectController::class, 'restoreCheckpoint'])->name('api.projects.checkpoints.restore');
+        Route::get('/{project}/export', [SdlcProjectController::class, 'export'])->name('api.projects.export');
+        Route::post('/{project}/deploy', [SdlcProjectController::class, 'deploy'])->name('api.projects.deploy');
+        Route::delete('/{project}', [SdlcProjectController::class, 'destroy'])->name('api.projects.destroy');
     });
 });
 

@@ -81,6 +81,7 @@
                 TenMin
             </a>
             <nav class="flex items-center gap-4 text-sm text-slate-300">
+                <a href="{{ route('sdlc.index') }}" class="hidden transition hover:text-white md:inline">SDLC Studio</a>
                 <a href="#studio-controls" class="hidden transition hover:text-white md:inline">3D Studio</a>
                 <a href="#templates" class="hidden transition hover:text-white md:inline">Templates</a>
                 @auth
